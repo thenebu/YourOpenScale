@@ -230,18 +230,22 @@ const BMI_TONE: Record<Exclude<BmiCategory, null>, "info" | "good" | "warn" | "b
 };
 const bmiLabel = (c: Exclude<BmiCategory, null>): string => t(`ov.bmi.${c}`);
 
+function summaryList(items: string[]): string {
+  if (!items.length) return "";
+  return `<div class="card summary-card"><ul class="summary-list">${items.map((s) => `<li>${e(s)}</li>`).join("")}</ul></div>`;
+}
+
 function summarySection(a: UserAnalysis): string {
   const w = a.weight;
   const unit = a.unit;
   const tiles: string[] = [];
   if (w?.stats) {
     const trendNow = w.stats.trendLatest ?? w.stats.latest.v;
-    tiles.push(stat({ label: t("ov.trendWeight"), value: formatMass(trendNow, unit, { decimals: 1 }), rawValue: trendNow }));
-    if (w.stats.changeTrend !== null)
-      tiles.push(stat({
-        label: t("ov.changeIn", { range: rangeLabel(a) }), value: formatDelta(Math.round(w.stats.changeTrend * 10) / 10, 1, unit),
-        rawValue: w.stats.changeTrend,
-      }));
+    const ch = w.stats.changeTrend !== null ? Math.round(w.stats.changeTrend * 10) / 10 : null;
+    tiles.push(stat({
+      label: t("ov.trendWeight"), value: formatMass(trendNow, unit, { decimals: 1 }), rawValue: trendNow, hero: true,
+      delta: ch === null ? undefined : { text: formatDelta(ch, 1, unit), direction: ch > 0 ? "up" : ch < 0 ? "down" : "flat", ref: rangeLabel(a) },
+    }));
     const [rateNum, ...rateUnit] = (w.rate ? formatRate(w.rate.perWeek, unit) : "–").split(" ");
     tiles.push(stat({
       label: t("ov.rate28"), value: rateNum, unit: rateUnit.join(" ") || undefined, rawValue: w.rate?.perWeek ?? null,
@@ -265,7 +269,7 @@ function summarySection(a: UserAnalysis): string {
   }));
   const body = a.habits.count === 0 && !w
     ? emptyState({ icon: "scale", title: t("ov.noWeighIns"), body: t("ov.noWeighInsBody") })
-    : `<div class="stat-grid">${tiles.join("")}</div>${a.summary.length ? `<p class="summary-text">${e(a.summary.join(" "))}</p>` : ""}`;
+    : `<div class="stat-grid">${tiles.join("")}</div>${summaryList(a.summary)}`;
   return section("summary", t("ov.sec.summary"), body);
 }
 

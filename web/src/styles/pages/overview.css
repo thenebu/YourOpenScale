@@ -110,12 +110,34 @@
 .overview-section > h2 { margin: 0; }
 .overview-section > * { min-width: 0; }
 .section-note { margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); }
-.summary-text { margin: 0; max-width: 72ch; color: var(--color-text); line-height: 1.6; }
 
 /* KPI grid */
-.overview .stat-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
-.overview .stat-grid .stat-badge { margin-top: var(--space-1); }
+.overview .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 640px) {
+  .overview .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.overview .stat-grid .stat-hero { grid-column: span 2; background: var(--color-surface-raised, var(--color-surface)); }
+.overview .stat-grid .stat-hero .stat-value { font-size: calc(var(--text-display-sm) * 1.5); line-height: 1.1; }
+.overview .stat-grid .stat-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.overview .stat-grid .stat .unit { margin-inline-start: 0.25em; font-size: var(--text-base, 1rem); font-weight: 500; color: var(--color-text-muted); letter-spacing: 0; }
+.overview .stat-grid .stat-badge,
+.overview .stat-grid .stat-note { margin-top: auto; padding-top: var(--space-1); }
 .stat-note { font-size: var(--text-sm); color: var(--color-text-muted); }
+
+/* Summary sentences: one cell per sentence, two columns when wide; the data-quality note spans both */
+.summary-card { padding: var(--space-4) var(--space-5); container-type: inline-size; }
+.summary-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3) var(--space-8, 32px); }
+.summary-list li { line-height: 1.55; }
+.summary-list li:last-child:not(:only-child) {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+@container (min-width: 720px) {
+  .summary-list { grid-template-columns: 1fr 1fr; }
+  .summary-list li:last-child:not(:only-child) { grid-column: 1 / -1; }
+}
 
 /* Chart figures become cards in this page */
 .overview .card > .chart-card { gap: var(--space-3); }

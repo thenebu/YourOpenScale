@@ -354,7 +354,7 @@ export const en = {
   "ov.trendWeight": "Trend weight",
   "ov.changeIn": "Change · {range}",
   "ov.rate28": "Rate · last 28 d",
-  "ov.weighInsInRange": "Weigh-ins in range",
+  "ov.weighInsInRange": "Weigh-ins",
   "ov.perWeek": "{n} per week",
   "ov.noWeighIns": "No weigh-ins in this range",
   "ov.noWeighInsBody": "Try a longer range, or turn off the morning filter.",

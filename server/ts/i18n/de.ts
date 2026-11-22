@@ -356,7 +356,7 @@ export const de: Record<MessageKey, string> = {
   "ov.trendWeight": "Trendgewicht",
   "ov.changeIn": "Veränderung · {range}",
   "ov.rate28": "Rate · letzte 28 T",
-  "ov.weighInsInRange": "Messungen im Zeitraum",
+  "ov.weighInsInRange": "Messungen",
   "ov.perWeek": "{n} pro Woche",
   "ov.noWeighIns": "Keine Messungen in diesem Zeitraum",
   "ov.noWeighInsBody": "Wähle einen längeren Zeitraum oder schalte den Morgenfilter aus.",

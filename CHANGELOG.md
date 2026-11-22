@@ -6,7 +6,10 @@ All notable changes to YourOpenScale are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-11-22
+
 ### Changed
+- Overview summary redesigned: the trend weight is a large tile with its change underneath, the other tiles share one height with aligned values, and the summary sentences are a two-column card instead of one text block. The "Weigh-ins in range" tile is now just "Weigh-ins".
 - README rewritten for this fork (what it adds, goal projection, screenshots with demo data, license section). Deploy settings now live in the git-ignored `tools/deploy.local.env`.
 
 ### Added
