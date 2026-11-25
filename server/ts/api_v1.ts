@@ -1,4 +1,5 @@
 /** Read-only app API under /api/v1, authenticated with personal Bearer tokens (table api_tokens). */
+import { docsHtml, openApiSpec } from "./api_v1_docs.ts";
 import {
   METRICS,
   namedMetrics,
@@ -180,6 +181,19 @@ async function latest(db: Db, profile: Profile): Promise<Response> {
 
 export async function handleApiV1(db: Db, request: Request, url: URL, limited: Limiter): Promise<Response> {
   if (request.method !== "GET") return fail("Method not allowed", 405);
+  // The documentation contains no data, so it is readable without a token.
+  if (url.pathname === "/api/v1/openapi.json") return reply(openApiSpec(url.origin));
+  if (url.pathname === "/api/v1/docs")
+    return new Response(docsHtml(url.origin), {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      },
+    });
   const denied = await bearerAuthorized(db, request, limited);
   if (denied) return denied;
   const path = url.pathname;

@@ -137,3 +137,31 @@ test("settings page: create a token from the form, shown once, then revoke", asy
     h.cleanup();
   }
 });
+
+test("docs: openapi.json and /api/v1/docs are public and match the routes", async () => {
+  const h = await harness();
+  try {
+    const spec = (await (await h.send("/api/v1/openapi.json")).json()) as any;
+    assert.equal(spec.openapi, "3.1.0");
+    assert.deepEqual(Object.keys(spec.paths).sort(), [
+      "/api/v1/profiles",
+      "/api/v1/profiles/{profile}/measurements",
+      "/api/v1/profiles/{profile}/measurements/latest",
+      "/api/v1/profiles/{profile}/metrics",
+    ]);
+    const docs = await h.send("/api/v1/docs");
+    assert.equal(docs.status, 200);
+    assert.match(docs.headers.get("Content-Type")!, /text\/html/);
+    const page = await docs.text();
+    assert.match(page, /\/api\/v1\/profiles\/\{profile\}\/measurements\/latest/);
+    assert.doesNotMatch(page, /<script/i);
+    // Examples in the spec must satisfy the live response shape: same keys as a real measurement.
+    const { body } = await h.mint();
+    const live = (await (await h.send("/api/v1/profiles/5/measurements?limit=1", { bearer: body.token })).json()) as any;
+    const example = spec.paths["/api/v1/profiles/{profile}/measurements"].get.responses["200"].content["application/json"].example;
+    assert.deepEqual(Object.keys(live.measurements[0]).sort(), Object.keys(example.measurements[0]).sort());
+    assert.deepEqual(Object.keys(live.profile).sort(), Object.keys(example.profile).sort());
+  } finally {
+    h.cleanup();
+  }
+});

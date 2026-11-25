@@ -1,5 +1,8 @@
 # App API v1 (read-only)
 
+Live documentation: `/api/v1/docs` (HTML) and `/api/v1/openapi.json` (OpenAPI 3.1),
+both readable without a token. They are generated from `server/ts/api_v1_docs.ts`.
+
 Authentication: `Authorization: Bearer yos_...`. Create a token in the web UI under
 Settings, "App API tokens" (the clear text is shown once), or via
 `POST /api/ui/tokens` with form fields `name` and `_csrf`. List with `GET /api/ui/tokens`, revoke with

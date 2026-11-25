@@ -7,7 +7,7 @@ All notable changes to YourOpenScale are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- Read-only app API under `/api/v1` (profiles, measurements with cursor paging, latest value per metric, metrics) with personal Bearer tokens. Tokens are created and revoked in Settings ("App API tokens") or via `/api/ui/tokens` (session + CSRF) and stored hashed in the new `api_tokens` table (migration 0011). The Sync API is unchanged. See `contracts/app-api/v1/README.md`.
+- Read-only app API under `/api/v1` (profiles, measurements with cursor paging, latest value per metric, metrics) with personal Bearer tokens. Tokens are created and revoked in Settings ("App API tokens") or via `/api/ui/tokens` (session + CSRF) and stored hashed in the new `api_tokens` table (migration 0011). The Sync API is unchanged. Documentation is served at `/api/v1/docs` and `/api/v1/openapi.json`. See `contracts/app-api/v1/README.md`.
 
 ## [1.2.1] - 2026-11-22
 
