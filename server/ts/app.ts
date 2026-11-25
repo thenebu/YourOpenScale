@@ -8,6 +8,7 @@ import {
 import { activeUsers, countUnassigned, loadReadings } from "./data/readings_query.ts";
 import { flagOutliers } from "./analysis/quality.ts";
 import { handleForkRoute } from "./routes/index.ts";
+import { handleApiV1 } from "./api_v1.ts";
 import { negotiateLocale, t, withDatePrefs, withLocale } from "./i18n/index.ts";
 import { datePrefsFromCookie, themeFromCookie } from "./routes/util.ts";
 import {
@@ -1699,6 +1700,10 @@ async function handleAppInner(
       return json({ ok: false, database: "migration required" }, 503);
     }
   }
+  if (path.startsWith("/api/v1/"))
+    return handleApiV1(db, request, url, (failed) =>
+      authLimit(db, request, "api", failed),
+    );
   const api = /^\/api\/users\/(\d+|[A-Za-z]{3})\/(weights|readings)$/.exec(
     path,
   );
@@ -2288,6 +2293,10 @@ async function handleAppInner(
         mode === "separate" ||
           (mode === null && !!(await setting(db, "api_password"))),
         themeFromCookie(request),
+        await rows(
+          db,
+          "SELECT id,name,created_at,last_used_at,revoked_at FROM api_tokens ORDER BY id DESC",
+        ),
       ),
       "/settings",
     );
