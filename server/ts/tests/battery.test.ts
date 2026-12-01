@@ -79,7 +79,6 @@ test("dashboard strip: one badge per reporting scale, red with a hint at the low
   assert.match(html, /Mid<\/span><span class="badge badge-warn battery-badge">/);
   assert.equal(html.match(/Replace batteries/g)?.length, 1);
   assert.doesNotMatch(html, /Unknown/);
-  assert.match(html, /href="\/scales#scale-2"/);
   const ctx = { now: at, lastWeighIn: null, zone: null };
   assert.match(dashboardView([], { ...ctx, scales: [scale({ battery_level: 82, battery_at: at })] as never }), /battery-strip/);
   assert.doesNotMatch(dashboardView([], ctx), /battery-strip/);

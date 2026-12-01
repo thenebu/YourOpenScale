@@ -156,3 +156,22 @@ button:disabled,
 .secret-reveal .hint {
   margin-inline-start: var(--space-1);
 }
+
+/* Row trash button (readings tables): quiet until hovered */
+.trash-btn {
+  color: var(--color-text-subtle);
+  border-color: transparent;
+}
+.trash-btn:hover,
+.trash-btn:focus-visible {
+  color: var(--color-bad);
+  background: var(--color-bad-bg);
+}
+.actions-col,
+.actions-cell {
+  width: 1%;
+  white-space: nowrap;
+  text-align: end;
+}
+.actions-cell .actions { justify-content: flex-end; align-items: center; }
+.delete-reading { display: inline-flex; margin: 0; }

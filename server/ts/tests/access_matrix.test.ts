@@ -259,6 +259,30 @@ test("writes: only the owner changes a profile, claims only own readings, device
   }
 });
 
+test("deleting readings: only the owner of the profile, trash buttons only where allowed", async () => {
+  const h = await harness();
+  try {
+    const exists = async (id: number) => !!(await h.db.prepare("SELECT 1 FROM readings WHERE id=?").bind(id).first());
+    // Reading 1 is Alice's (profile 10, shared read-only with Bob), reading 2 is Bob's.
+    for (const who of ["bob", "eve", "admin"] as Who[]) await h.send(who, "/readings/1/delete", { form: {} });
+    assert.ok(await exists(1), "only the owner deletes an assigned reading");
+    assert.equal((await h.send("bob", "/users/10/readings")).text.includes("trash-btn"), false, "no trash on a shared profile");
+    assert.ok((await h.send("bob", "/users/20/readings")).text.includes('action="/readings/2/delete"'));
+    const list = (await h.send("bob", "/readings")).text;
+    assert.ok(list.includes('action="/readings/2/delete"'), "own reading has a trash button");
+    assert.equal(list.includes('action="/readings/1/delete"'), false, "shared reading has none");
+    const out = await h.send("alice", "/readings/1/delete", { form: { back: "/users/10/readings?metric=1" } });
+    assert.equal(out.status, 303);
+    assert.match(String(out.location), /^\/users\/10\/readings\?metric=1/);
+    assert.equal(await exists(1), false);
+    const evil = await h.send("bob", "/readings/2/delete", { form: { back: "//evil.test/x" } });
+    assert.match(String(evil.location), /^\/readings/);
+    assert.equal(await exists(2), false);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("app API tokens read only what their account may read", async () => {
   const h = await harness();
   try {

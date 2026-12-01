@@ -9,6 +9,7 @@ import { WEB_APP_VERSION } from "./version.ts";
 import { assetTags } from "./assets.ts";
 import { icon } from "./views/icons.ts";
 import { badge, card, chip, emptyState, kv, pageHeader, segmented } from "./views/components.ts";
+import { batteryStrip, type BatteryScale } from "./views/battery.ts";
 type Row = Record<string, any>;
 export const escapeHtml = (value: unknown): string =>
   String(value ?? "").replace(
@@ -242,7 +243,12 @@ export type ReadingsFilter = {
   value: string;
   items: { value: string; label: string; count?: number }[];
 };
-export type ReadingsNav = { filter?: ReadingsFilter; newer?: string; older?: string };
+export type ReadingsNav = { filter?: ReadingsFilter; newer?: string; older?: string; scales?: BatteryScale[]; back?: string };
+
+/** Trash button for one reading; `back` is where the server returns after deleting. */
+function deleteReadingForm(id: unknown, csrf: string, back: string): string {
+  return `<form class="inline-form delete-reading" action="/readings/${e(id)}/delete" method="post" data-confirm="${e(t("readings.confirmDelete"))}">${hidden(csrf)}<input type="hidden" name="back" value="${e(back)}"><button class="btn btn-ghost btn-icon btn-sm trash-btn" type="submit" title="${e(t("readings.delete"))}" aria-label="${e(t("readings.delete"))}">${icon("trash-2", { size: 16 })}</button></form>`;
+}
 
 export function readingsPage(
   readings: Row[],
@@ -268,25 +274,27 @@ export function readingsPage(
   const picker = metricPicker(metrics, metric, "metric", filter && filter.value !== "all" ? { user: filter.value } : {});
   const filterRow = picker || segments ? `<div class="filter-row">${picker}${segments}</div>` : "";
   const ack = metric === 1 && hasAck(readings);
-  const anyUnassigned = readings.some((r) => !r.user_id);
-  const head = `<th scope="col">${e(t("readings.when"))}</th><th scope="col" class="num">${e(metricTitle(metric))}</th><th scope="col">${e(t("readings.user"))}</th><th scope="col">${e(t("readings.scale"))}</th>${ack ? `<th scope="col">${e(t("readings.healthSync"))}</th>` : ""}${anyUnassigned ? `<th scope="col">${e(t("readings.actions"))}</th>` : ""}`;
+  const own = new Set(users.map((u) => Number(u.id)));
+  const deletable = (r: Row) => !r.user_id || own.has(Number(r.user_id));
+  const anyActions = readings.some(deletable);
+  const back = nav.back ?? "/readings";
+  const head = `<th scope="col">${e(t("readings.when"))}</th><th scope="col" class="num">${e(metricTitle(metric))}</th><th scope="col">${e(t("readings.user"))}</th><th scope="col">${e(t("readings.scale"))}</th>${ack ? `<th scope="col">${e(t("readings.healthSync"))}</th>` : ""}${anyActions ? `<th scope="col" class="actions-col"><span class="visually-hidden">${e(t("readings.actions"))}</span></th>` : ""}`;
   const body = readings
     .map(
       (r) =>
         `<tr data-reading-id="${e(r.id)}"${r.user_id ? "" : ' class="row-unassigned"'}><td>${readingTime(r)}</td><td class="num">${metricLabel(r, metric, unit)}</td><td>${r.user_id ? `<a class="link" href="/users/${e(r.user_id)}/overview">${e(r.user_name)}</a>` : badge(t("common.unassigned"), "warn")}</td><td>${e(r.scale_label)}</td>${ack ? `<td>${healthSyncStatus(r)}</td>` : ""}${
-          anyUnassigned
-            ? `<td>${
-                r.user_id
-                  ? '<span class="muted">—</span>'
-                  : `<div class="actions">${users.length ? `<form class="inline-form" action="/readings/${e(r.id)}/assign" method="post">${hidden(csrf)}<label class="visually-hidden" for="assign-${e(r.id)}">${e(t("readings.assignTo"))}</label><select id="assign-${e(r.id)}" name="user_id" required><option value="">${e(t("readings.assignToPlaceholder"))}</option>${users.map((u) => option(u.id, u.name, "")).join("")}</select><button class="btn-sm">${e(t("common.assign"))}</button></form>` : ""}
-      <form action="/readings/${e(r.id)}/delete" method="post" data-confirm="${e(t("readings.confirmDelete"))}">${hidden(csrf)}<button class="danger btn-sm">${e(t("common.delete"))}</button></form></div>`
+          anyActions
+            ? `<td class="actions-cell">${
+                !deletable(r)
+                  ? ""
+                  : `<div class="actions">${!r.user_id && users.length ? `<form class="inline-form" action="/readings/${e(r.id)}/assign" method="post">${hidden(csrf)}<label class="visually-hidden" for="assign-${e(r.id)}">${e(t("readings.assignTo"))}</label><select id="assign-${e(r.id)}" name="user_id" required><option value="">${e(t("readings.assignToPlaceholder"))}</option>${users.map((u) => option(u.id, u.name, "")).join("")}</select><button class="btn-sm">${e(t("common.assign"))}</button></form>` : ""}${deleteReadingForm(r.id, csrf, back)}</div>`
               }</td>`
             : ""
         }</tr>`,
     )
     .join("");
   return `${pageHeader({ title: t("readings.title"), subtitle: t("readings.subtitle") })}
-    ${filterRow}
+    ${batteryStrip(nav.scales ?? [])}${filterRow}
     ${
       readings.length
         ? `<div class="table-wrap readings-table"><table class="table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${pager(nav.newer, nav.older)}`
@@ -294,6 +302,9 @@ export function readingsPage(
     }`;
 }
 export type UserReadingsNav = {
+  /** Set when the caller owns the profile: every row gets a trash button. */
+  csrf?: string;
+  back?: string;
   flags?: Map<number, string>;
   outliersOnly?: boolean;
   newer?: string;
@@ -316,14 +327,14 @@ export function userReadingsPage(
   const body = readings
     .map((r) => {
       const flag = flags.get(Number(r.id));
-      return `<tr data-reading-id="${e(r.id)}"${flag ? ' class="row-flagged"' : ""}><td>${readingTime(r)}</td><td class="num">${metricLabel(r, metric, unit)}${flag ? ` <span class="badge badge-warn" title="${e(t("readings.leftOut", { reason: flag }))}">${e(t("readings.outlier"))}</span>` : ""}</td><td>${e(r.scale_label)}</td><td>${e(r.attribution)}</td>${ack ? `<td>${healthSyncStatus(r)}</td>` : ""}</tr>`;
+      return `<tr data-reading-id="${e(r.id)}"${flag ? ' class="row-flagged"' : ""}><td>${readingTime(r)}</td><td class="num">${metricLabel(r, metric, unit)}${flag ? ` <span class="badge badge-warn" title="${e(t("readings.leftOut", { reason: flag }))}">${e(t("readings.outlier"))}</span>` : ""}</td><td>${e(r.scale_label)}</td><td>${e(r.attribution)}</td>${ack ? `<td>${healthSyncStatus(r)}</td>` : ""}${nav.csrf ? `<td class="actions-cell">${deleteReadingForm(r.id, nav.csrf, nav.back ?? base)}</td>` : ""}</tr>`;
     })
     .join("");
   return `${pageHeader({ title: t("readings.rawTitle"), subtitle: t("readings.rawSubtitle", { name: String(user.name) }), back: { href: `/users/${n(user.id)}/overview`, text: String(user.name) } })}
     <div class="filter-row">${picker}${chipRow}</div>
     ${
       readings.length
-        ? `<div class="table-wrap readings-table"><table class="table"><thead><tr><th scope="col">${e(t("readings.when"))}</th><th scope="col" class="num">${e(metricTitle(metric))}</th><th scope="col">${e(t("readings.scale"))}</th><th scope="col">${e(t("readings.attribution"))}</th>${ack ? `<th scope="col">${e(t("readings.healthSync"))}</th>` : ""}</tr></thead><tbody>${body}</tbody></table></div>${pager(nav.newer, nav.older)}`
+        ? `<div class="table-wrap readings-table"><table class="table"><thead><tr><th scope="col">${e(t("readings.when"))}</th><th scope="col" class="num">${e(metricTitle(metric))}</th><th scope="col">${e(t("readings.scale"))}</th><th scope="col">${e(t("readings.attribution"))}</th>${ack ? `<th scope="col">${e(t("readings.healthSync"))}</th>` : ""}${nav.csrf ? `<th scope="col" class="actions-col"><span class="visually-hidden">${e(t("readings.actions"))}</span></th>` : ""}</tr></thead><tbody>${body}</tbody></table></div>${pager(nav.newer, nav.older)}`
         : emptyState({ icon: "scale", title: nav.outliersOnly ? t("readings.noFlagged") : t("readings.noneForUser") })
     }`;
 }

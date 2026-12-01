@@ -39,6 +39,7 @@ import {
   suggestUser,
 } from "./withings_import.ts";
 import { refreshRecognitionWeight } from "./recognition.ts";
+import type { BatteryScale } from "./views/battery.ts";
 import { exportBackup, stageBackup, commitBackup } from "./backup.ts";
 import { exportAccount, importAccount } from "./account_backup.ts";
 import {
@@ -2286,6 +2287,8 @@ async function handleAppInner(
           },
           newer: keyset.hasNewer && first ? link(`after=${first.id}`) : undefined,
           older: keyset.hasOlder && last ? link(`before=${last.id}`) : undefined,
+          back: url.pathname + url.search,
+          scales: await rows<BatteryScale>(db, "SELECT id,label,battery_level,battery_at FROM scales ORDER BY label,id"),
         },
       ),
       "/readings",
@@ -2337,6 +2340,8 @@ async function handleAppInner(
         metrics,
         metric,
         {
+          csrf: (await findProfile(db, me, id, "write")) ? csrf : undefined,
+          back: url.pathname + url.search,
           flags: flagged,
           outliersOnly,
           newer: keyset.hasNewer && first ? link(`after=${first.id}`) : undefined,
@@ -3571,17 +3576,26 @@ async function browserPost(
     }
     const readingDelete = /^\/readings\/(\d+)\/delete$/.exec(path);
     if (readingDelete) {
-      const result = await run(
+      // Unassigned readings the caller can see, or readings of the caller's own profiles.
+      // Profiles shared read-only with the caller cannot lose readings.
+      const back = String(form.get("back") ?? "");
+      const target = /^\/(?!\/)[\w\/?=&%.-]*$/.test(back) && (back === "/readings" || back.startsWith("/readings?") || /^\/users\/\d+\/readings(\?|$)/.test(back)) ? back : "/readings";
+      const reading = await one<{ user_id: number | null; meastime: number }>(
         db,
-        `DELETE FROM readings WHERE id=? AND user_id IS NULL AND ${readingVisibleSql(me, "readings")}`,
+        `SELECT user_id,meastime FROM readings WHERE id=? AND ((user_id IS NULL AND ${readingVisibleSql(me, "readings")}) OR user_id IN ${ownProfilesSql(me)})`,
         Number(readingDelete[1]),
       );
-      return go(
-        "/readings",
-        result.meta.changes
-          ? t("msg.readingDeleted")
-          : t("msg.readingMissingOrAssigned"),
-      );
+      if (!reading) return go(target, t("msg.readingMissing"));
+      await run(db, "DELETE FROM readings WHERE id=?", Number(readingDelete[1]));
+      if (reading.user_id !== null) {
+        // The scale recognises people by their latest weight: if that was the deleted one, fall back to the newest remaining.
+        await db.batch([
+          db.prepare("UPDATE users SET reference_weight_at=NULL WHERE id=? AND reference_weight_at=?").bind(reading.user_id, reading.meastime),
+          refreshRecognitionWeight(db, reading.user_id),
+        ]);
+        await queueRosterEdits(db, reading.user_id);
+      }
+      return go(target, t("msg.readingDeleted"));
     }
     return new Response("Not Found", { status: 404 });
   } catch (error) {

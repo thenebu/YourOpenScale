@@ -286,7 +286,7 @@ test("pages render in German with no leftover English UI words", async () => {
     ]);
     assert.doesNotMatch(visible(overview), /Fat mass|Weight<|Mon<|Tue<|Wed</);
     assertGerman("overview 90d with compare", await get("/users/5/overview?range=90d&compare=yoy&morning=1"), [/Vorjahr/, /Nur morgens/, /Zeitraum/]);
-    assertGerman("readings", await get("/readings"), [/<title>Messungen · YourOpenScale/, />Alle Wägungen im Haushalt</, />Zeitpunkt</, />Nutzer</, />Waage</, />Zuordnen</, />Löschen</, /Nicht zugeordnet/, /data-confirm="Diese nicht zugeordnete Messung endgültig löschen\?"/]);
+    assertGerman("readings", await get("/readings"), [/<title>Messungen · YourOpenScale/, />Alle Wägungen im Haushalt</, />Zeitpunkt</, />Nutzer</, />Waage</, />Zuordnen</, /aria-label="Messung löschen"/, /Nicht zugeordnet/, /data-confirm="Diese Messung endgültig löschen\?"/]);
     assertGerman("raw readings", await get("/users/5/readings"), [/<title>Rohmessungen von Alex Ünï/, />Rohmessungen</, /Nur Ausreißer/, /Zuordnung/, /Ausreißer/, />Älter</]);
     assertGerman("users", await get("/users"), [/>Nutzer</, />Person hinzufügen</, />Kürzel</, />Größe</, /Männlich|Weiblich/, /Nutzer speichern/, /Nutzer deaktivieren/, /Nutzer löschen/, /Aktiv/]);
     assertGerman("settings", await get("/settings"), [/>Einstellungen</, /Gewichtseinheit/, /Kilogramm/, />Sprache</, /Sichern und wiederherstellen/, /Datenbank exportieren/, /Admin-Passwort/, /Passwort der Sync-API/]);

@@ -31,7 +31,7 @@ export function batteryStrip(scales: BatteryScale[]): string {
   const items = known.map((s) => {
     const level = Number(s.battery_level);
     const low = level <= LOW_BATTERY ? ` <span class="battery-low">${e(t("battery.replace"))}</span>` : "";
-    return `<li><a class="battery-item" href="/scales#scale-${e(s.id)}"><span class="battery-scale">${e(s.label)}</span>${batteryBadge(level)}${low}</a></li>`;
+    return `<li class="battery-item"><span class="battery-scale">${e(s.label)}</span>${batteryBadge(level)}${low}</li>`;
   });
   return `<ul class="battery-strip" aria-label="${e(t("battery.title"))}">${items.join("")}</ul>`;
 }
