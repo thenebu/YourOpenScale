@@ -8,15 +8,17 @@ import {
 import { activeUsers, countUnassigned, loadReadings } from "./data/readings_query.ts";
 import { flagOutliers } from "./analysis/quality.ts";
 import { handleForkRoute } from "./routes/index.ts";
-import { handleApiV1 } from "./api_v1.ts";
+import { handleApiV1, sha256Hex } from "./api_v1.ts";
 import {
   LEGACY_ACCOUNT,
   accountUnit,
   findProfile,
   loadPrincipal,
   saveAccountUnit,
+  ownProfilesSql,
   readingVisibleSql,
   visibleProfiles,
+  visibleProfilesSql,
   type Principal,
 } from "./access.ts";
 import {
@@ -38,11 +40,14 @@ import {
 } from "./withings_import.ts";
 import { refreshRecognitionWeight } from "./recognition.ts";
 import { exportBackup, stageBackup, commitBackup } from "./backup.ts";
+import { exportAccount, importAccount } from "./account_backup.ts";
 import {
   firmwareObservation,
   firmwareVersion,
 } from "./firmware_observation.ts";
 import {
+  accountsPage,
+  type AccountRow,
   firmwareWorkspace,
   scalesWorkspace,
   settingsWorkspace,
@@ -82,6 +87,8 @@ export interface AppEnv {
   YOW_BOOTSTRAP_TOKEN?: string;
   /** OIDC sign-in; undefined keeps the single-household password login. */
   oidc?: OidcConfig;
+  /** false (YOW_LEGACY_SYNC_PASSWORD=0) turns off the household Sync API password. */
+  legacySyncPassword?: boolean;
   captureWithings?: (scale: Row) => Promise<string>;
   lookupFirmwareOffer?: (identity: Row) => Promise<Row>;
 }
@@ -1019,36 +1026,55 @@ async function authLimit(
   );
   return (row?.attempts ?? 0) >= 20;
 }
-async function readingsAuthorized(
+/**
+ * Sync API caller (Basic auth, user `reader`). The password is either a
+ * personal API token (`yos_…`, the account's profiles and those shared with
+ * it) or the household Sync API password, which predates accounts and reaches
+ * only the profiles of the legacy account 1.
+ */
+async function syncCaller(
   db: D1Database,
   request: Request,
-): Promise<boolean> {
-  if (await authLimit(db, request, "sync")) return false;
-  const separate =
-    (await setting(db, "sync_password_mode")) === "separate" ||
-    ((await setting(db, "sync_password_mode")) === null &&
-      !!(await setting(db, "api_password")));
-  const encoded = await setting(
-    db,
-    separate ? "api_password" : "admin_password",
-  );
+  legacyAllowed: boolean,
+): Promise<Principal | null> {
+  if (await authLimit(db, request, "sync")) return null;
   const authorization = request.headers.get("Authorization") ?? "";
+  let caller: Principal | null = null;
   if (/^Basic /i.test(authorization)) {
     try {
       const decoded = atob(authorization.slice(6));
       const colon = decoded.indexOf(":");
-      const valid =
-        colon > 0 &&
-        decoded.slice(0, colon) === "reader" &&
-        (await passwordMatches(decoded.slice(colon + 1), encoded));
-      await authLimit(db, request, "sync", !valid);
-      return valid;
+      const secret = decoded.slice(colon + 1);
+      if (colon > 0 && decoded.slice(0, colon) === "reader") {
+        if (secret.startsWith("yos_")) {
+          const token = await one<{ id: number; account_id: number | null }>(
+            db,
+            "SELECT id,account_id FROM api_tokens WHERE token_hash=? AND revoked_at IS NULL",
+            await sha256Hex(secret),
+          );
+          caller = token ? await loadPrincipal(db, token.account_id) : null;
+          if (caller) await run(db, "UPDATE api_tokens SET last_used_at=? WHERE id=?", now(), token!.id);
+        } else if (legacyAllowed) {
+          const separate =
+            (await setting(db, "sync_password_mode")) === "separate" ||
+            ((await setting(db, "sync_password_mode")) === null &&
+              !!(await setting(db, "api_password")));
+          const encoded = await setting(
+            db,
+            separate ? "api_password" : "admin_password",
+          );
+          if (await passwordMatches(secret, encoded)) {
+            const legacy = await loadPrincipal(db, LEGACY_ACCOUNT);
+            caller = legacy && { accountId: legacy.accountId, isAdmin: false };
+          }
+        }
+      }
     } catch {
       /* Invalid base64 is unauthenticated. */
     }
   }
-  await authLimit(db, request, "sync", true);
-  return false;
+  await authLimit(db, request, "sync", caller === null ? true : false);
+  return caller;
 }
 function readingsUnauthorized(): Response {
   return Response.json(
@@ -1062,15 +1088,14 @@ function readingsUnauthorized(): Response {
     },
   );
 }
-/**
- * The household sync password (Basic `reader:<password>`) predates accounts:
- * it reaches only the profiles of the legacy account 1.
- */
-const LEGACY_SYNC_PROFILES = `account_id=${LEGACY_ACCOUNT}`;
+/** Ids and short names resolve among the profiles the caller may read (write: own only). */
 async function resolveApiUser(
   db: D1Database,
+  caller: Principal,
   userRef: string,
+  mode: "read" | "write" = "read",
 ): Promise<{ id: number; name: string } | Response> {
+  const allowed = mode === "write" ? ownProfilesSql(caller) : visibleProfilesSql(caller);
   if (/^\d+$/.test(userRef)) {
     const id = Number(userRef);
     if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647)
@@ -1078,14 +1103,14 @@ async function resolveApiUser(
     return (
       (await one<{ id: number; name: string }>(
         db,
-        `SELECT id,name FROM users WHERE id=? AND ${LEGACY_SYNC_PROFILES}`,
+        `SELECT id,name FROM users WHERE id=? AND id IN ${allowed}`,
         id,
       )) ?? json({ error: "Unknown user" }, 404)
     );
   }
   const matches = await rows<{ id: number; name: string }>(
     db,
-    `SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 AND ${LEGACY_SYNC_PROFILES} ORDER BY id LIMIT 2`,
+    `SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 AND id IN ${allowed} ORDER BY id LIMIT 2`,
     userRef.toUpperCase(),
   );
   if (matches.length > 1)
@@ -1100,10 +1125,12 @@ async function readingsApi(
   request: Request,
   url: URL,
   userRef: string,
-  includeMetrics = false,
+  includeMetrics: boolean,
+  legacyAllowed: boolean,
 ): Promise<Response> {
-  if (!(await readingsAuthorized(db, request))) return readingsUnauthorized();
-  const user = await resolveApiUser(db, userRef);
+  const caller = await syncCaller(db, request, legacyAllowed);
+  if (!caller) return readingsUnauthorized();
+  const user = await resolveApiUser(db, caller, userRef);
   if (user instanceof Response) return user;
   const userId = user.id;
   const limit = Number(url.searchParams.get("limit") ?? "100");
@@ -1208,9 +1235,12 @@ async function healthSyncApi(
   url: URL,
   userRef: string,
   operation: string,
+  legacyAllowed: boolean,
 ): Promise<Response> {
-  if (!(await readingsAuthorized(db, request))) return readingsUnauthorized();
-  const user = await resolveApiUser(db, userRef);
+  const caller = await syncCaller(db, request, legacyAllowed);
+  if (!caller) return readingsUnauthorized();
+  // Acknowledging writes a receipt: only for own profiles.
+  const user = await resolveApiUser(db, caller, userRef, operation === "ack" ? "write" : "read");
   if (user instanceof Response) return user;
   const userId = user.id;
   if (operation === "ack") {
@@ -1645,13 +1675,18 @@ async function integratedApi(
 export const WITHINGS_IMPORT_LIMIT = 32 * 1024 * 1024;
 export const DEFAULT_BODY_LIMIT = 256000;
 export function bodyLimit(path: string): number {
-  if (path === "/api/backup/import") return 10 * 1024 * 1024;
+  if (path === "/api/backup/import" || path === "/api/account/import")
+    return 10 * 1024 * 1024;
   if (path === "/import/withings") return WITHINGS_IMPORT_LIMIT;
   return DEFAULT_BODY_LIMIT;
 }
 
 /** Read-only session lookup (never creates a session): the valid admin session for the request cookie, or null. */
-async function adminSession(db: D1Database, request: Request): Promise<BrowserSession | null> {
+async function adminSession(
+  db: D1Database,
+  request: Request,
+  oidc?: OidcConfig,
+): Promise<BrowserSession | null> {
   const token = cookieValue(request);
   if (!token) return null;
   const found = await one<BrowserSession>(
@@ -1660,26 +1695,39 @@ async function adminSession(db: D1Database, request: Request): Promise<BrowserSe
     await digest(token),
     now(),
   );
-  return found && (await authenticated(db, found)) ? found : null;
+  return found && (await authenticated(db, found, oidc)) ? found : null;
 }
 
 /** True when the request carries a valid admin session cookie (DB-backed). Used to gate large body limits before the body is read. */
-export async function hasAdminSession(db: D1Database, request: Request): Promise<boolean> {
-  return (await adminSession(db, request)) !== null;
+export async function hasAdminSession(
+  db: D1Database,
+  request: Request,
+  oidc?: OidcConfig,
+): Promise<boolean> {
+  return (await adminSession(db, request, oidc)) !== null;
 }
 
-/** Body limit for a request before its body is read: large limits only for authenticated admins. */
-export async function allowedBodyLimit(db: D1Database, request: Request): Promise<number> {
+/** Body limit for a request before its body is read: large limits only for signed-in sessions. */
+export async function allowedBodyLimit(
+  db: D1Database,
+  request: Request,
+  oidc?: OidcConfig,
+): Promise<number> {
   const path = new URL(request.url).pathname;
   const limit = bodyLimit(path);
-  return limit > DEFAULT_BODY_LIMIT && (await hasAdminSession(db, request)) ? limit : DEFAULT_BODY_LIMIT;
+  return limit > DEFAULT_BODY_LIMIT && (await hasAdminSession(db, request, oidc)) ? limit : DEFAULT_BODY_LIMIT;
 }
 
 /** 413 response: a translated styled page for an authenticated import request, plain text otherwise. */
 export function requestTooLarge(request: Request, env: AppEnv): Promise<Response> {
   return withLocale(negotiateLocale(request), () => withDatePrefs(datePrefsFromCookie(request), async () => {
     const path = new URL(request.url).pathname;
-    const session = path === "/import/withings" || path === "/api/backup/import" ? await adminSession(env.DB, request) : null;
+    const session =
+      path === "/import/withings" ||
+      path === "/api/backup/import" ||
+      path === "/api/account/import"
+        ? await adminSession(env.DB, request, env.oidc)
+        : null;
     if (!session) return new Response("Request too large", { status: 413 });
     const limitMb = bodyLimit(path) / (1024 * 1024);
     const title = t("page.importNotCompleted");
@@ -1764,7 +1812,14 @@ async function handleAppInner(
     path,
   );
   if (api && method === "GET")
-    return readingsApi(db, request, url, api[1], api[2] === "readings");
+    return readingsApi(
+      db,
+      request,
+      url,
+      api[1],
+      api[2] === "readings",
+      env.legacySyncPassword !== false,
+    );
   const healthSync =
     /^\/api\/users\/(\d+|[A-Za-z]{3})\/health-sync\/(next|ack)$/.exec(path);
   if (
@@ -1772,7 +1827,14 @@ async function handleAppInner(
     ((healthSync[2] === "next" && method === "GET") ||
       (healthSync[2] === "ack" && method === "POST"))
   )
-    return healthSyncApi(db, request, url, healthSync[1], healthSync[2]);
+    return healthSyncApi(
+      db,
+      request,
+      url,
+      healthSync[1],
+      healthSync[2],
+      env.legacySyncPassword !== false,
+    );
   if (
     request.headers.has("Content-Length") &&
     Number(request.headers.get("Content-Length")) >
@@ -1870,6 +1932,7 @@ async function handleAppInner(
           users: await activeUsers(db, principal),
           unassigned: await countUnassigned(db, principal),
           admin: isAdmin,
+          accounts: isAdmin && !!env.oidc,
         }
       : {};
   const page = (
@@ -1966,6 +2029,56 @@ async function handleAppInner(
       );
     }
     return json({ error: "Not found" }, 404);
+  }
+  // Every account's own data (profiles it owns), for OIDC installations.
+  if (path === "/api/account/export" || path === "/api/account/import") {
+    if (!loggedIn) return json({ error: "Sign in first" }, 401);
+    if (path === "/api/account/export" && method === "GET")
+      return new Response(
+        JSON.stringify(await exportAccount(db, principal), null, 2),
+        {
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store",
+            "Content-Disposition": `attachment; filename="yos-account-${new Date().toISOString().slice(0, 10)}.json"`,
+          },
+        },
+      );
+    if (path !== "/api/account/import" || method !== "POST")
+      return json({ error: "Not found" }, 404);
+    try {
+      const form = await request.formData();
+      if (!equal(formText(form, "_csrf"), csrf))
+        return json({ error: "Invalid CSRF token" }, 403);
+      const file = form.get("export");
+      if (!(file instanceof File) || file.size > 10 * 1024 * 1024)
+        throw new Error(t("acct.chooseFile"));
+      if (formText(form, "confirmed") !== "1")
+        throw new Error(t("msg.confirmReviewed"));
+      const result = await importAccount(db, await file.text(), (p) =>
+        createUser(
+          db,
+          {
+            name: String(p.name).trim(),
+            short: String(p.short_name).toUpperCase(),
+            height: p.height_cm,
+            age: p.age_years,
+            dob: p.birth_date,
+            sex: p.sex,
+            weight: p.reference_weight_kg,
+            scales: [],
+          },
+          principal.accountId,
+        ),
+      );
+      return go("/settings", t("acct.imported", result));
+    } catch (error) {
+      return page(
+        t("page.importNotCompleted"),
+        `<section><h1>${escapeHtml(t("page.importNotCompleted"))}</h1><p>${escapeHtml(safeError(error))}</p><a href="/settings">${escapeHtml(t("page.backToSettings"))}</a></section>`,
+        "/settings",
+      );
+    }
   }
   if (path.startsWith("/import/withings") && method === "POST") {
     if (!loggedIn) return go("/login");
@@ -2238,6 +2351,21 @@ async function handleAppInner(
     (path === "/firmware" || path === "/scales" || /^\/scales\/\d+$/.test(path))
   )
     return new Response("Not Found", { status: 404 });
+  if (path === "/accounts") {
+    if (!isAdmin || !env.oidc) return new Response("Not Found", { status: 404 });
+    return page(
+      t("page.accounts"),
+      accountsPage(
+        await rows<AccountRow>(
+          db,
+          "SELECT a.id,a.display_name,a.email,a.is_admin,a.oidc_sub,a.last_login_at,a.disabled_at,(SELECT COUNT(*) FROM users u WHERE u.account_id=a.id) AS profiles FROM accounts a ORDER BY a.disabled_at IS NOT NULL,a.display_name,a.id",
+        ),
+        csrf,
+        me.accountId,
+      ),
+      "/accounts",
+    );
+  }
   if (path === "/firmware") {
     return page(t("page.firmware"), firmwareWorkspace(csrf), "/firmware");
   }
@@ -2377,6 +2505,7 @@ async function handleAppInner(
           ? importScaleId
           : undefined,
         isAdmin,
+        env.oidc ? await sharingData(db, me) : undefined,
       ),
       "/users",
     );
@@ -2406,6 +2535,12 @@ async function handleAppInner(
           me.accountId,
         ),
         {
+          received: await rows<{ id: number; name: string; owner: string }>(
+            db,
+            "SELECT u.id,u.name,a.display_name AS owner FROM profile_shares s JOIN users u ON u.id=s.user_id JOIN accounts a ON a.id=u.account_id WHERE s.grantee_account_id=? ORDER BY u.name,u.id",
+            me.accountId,
+          ),
+          accountExport: !!env.oidc,
           backup: householdBackup,
           passwords:
             isAdmin &&
@@ -2546,6 +2681,23 @@ async function oidcRoute(
     clearFlowCookie(url.origin),
     await rotateSession(db, session, accountId, secure, "oidc"),
   ]);
+}
+
+/** Accounts a profile can be shared with, and the current grantees of the principal's profiles. */
+async function sharingData(db: D1Database, me: Principal) {
+  const accounts = await rows<{ id: number; name: string; email: string | null }>(
+    db,
+    "SELECT id,display_name AS name,email FROM accounts WHERE id<>? AND disabled_at IS NULL AND oidc_sub IS NOT NULL ORDER BY display_name,id",
+    me.accountId,
+  );
+  const grantees = new Map<number, { id: number; name: string }[]>();
+  for (const row of await rows<{ user_id: number; id: number; name: string }>(
+    db,
+    "SELECT s.user_id,a.id,a.display_name AS name FROM profile_shares s JOIN accounts a ON a.id=s.grantee_account_id JOIN users u ON u.id=s.user_id WHERE u.account_id=? ORDER BY a.display_name",
+    me.accountId,
+  ))
+    grantees.set(row.user_id, [...(grantees.get(row.user_id) ?? []), { id: row.id, name: row.name }]);
+  return { accounts, grantees };
 }
 
 async function createAccount(
@@ -3283,6 +3435,83 @@ async function browserPost(
         t("msg.userDeleted"),
       );
     }
+    const shareAdd = /^\/users\/(\d+)\/shares$/.exec(path);
+    const shareRevoke = /^\/users\/(\d+)\/shares\/(\d+)\/revoke$/.exec(path);
+    if (shareAdd || shareRevoke) {
+      // Owners decide who reads their profiles; only OIDC accounts can receive a share.
+      const id = Number((shareAdd ?? shareRevoke)![1]);
+      if (!oidc || !(await findProfile(db, me, id, "write")))
+        return new Response("Not Found", { status: 404 });
+      if (shareRevoke) {
+        await run(
+          db,
+          "DELETE FROM profile_shares WHERE user_id=? AND grantee_account_id=?",
+          id,
+          Number(shareRevoke[2]),
+        );
+        return go("/users", t("share.revoked"));
+      }
+      const grantee = await one<{ id: number; display_name: string }>(
+        db,
+        "SELECT id,display_name FROM accounts WHERE id=? AND id<>? AND disabled_at IS NULL AND oidc_sub IS NOT NULL",
+        formInteger(form, "account_id", 0),
+        me.accountId,
+      );
+      if (!grantee) throw new Error(t("share.unknownAccount"));
+      await run(
+        db,
+        "INSERT OR IGNORE INTO profile_shares(user_id,grantee_account_id,created_at) VALUES(?,?,?)",
+        id,
+        grantee.id,
+        now(),
+      );
+      return go("/users", t("share.added", { name: grantee.display_name }));
+    }
+    const accountState = /^\/accounts\/(\d+)\/(disable|enable)$/.exec(path);
+    if (accountState) {
+      if (!isAdmin || !oidc) return new Response("Not Found", { status: 404 });
+      const id = Number(accountState[1]);
+      if (id === me.accountId) throw new Error(t("acc.notSelf"));
+      if (accountState[2] === "disable") {
+        // loadPrincipal refuses disabled accounts at once; the session rows go as well.
+        await db.batch([
+          db.prepare("UPDATE accounts SET disabled_at=? WHERE id=? AND disabled_at IS NULL").bind(now(), id),
+          db.prepare("DELETE FROM admin_sessions WHERE account_id=?").bind(id),
+        ]);
+        return go("/accounts", t("acc.disabledNotice"));
+      }
+      await run(db, "UPDATE accounts SET disabled_at=NULL WHERE id=?", id);
+      return go("/accounts", t("acc.enabledNotice"));
+    }
+    const transfer = /^\/users\/(\d+)\/transfer$/.exec(path);
+    if (transfer) {
+      const id = Number(transfer[1]);
+      if (!oidc || !(await findProfile(db, me, id, "write")))
+        return new Response("Not Found", { status: 404 });
+      const target = await one<{ id: number; display_name: string }>(
+        db,
+        "SELECT id,display_name FROM accounts WHERE id=? AND id<>? AND disabled_at IS NULL AND oidc_sub IS NOT NULL",
+        formInteger(form, "account_id", 0),
+        me.accountId,
+      );
+      if (!target) throw new Error(t("share.unknownAccount"));
+      await db.batch([
+        db.prepare("UPDATE users SET account_id=? WHERE id=? AND account_id=?").bind(target.id, id, me.accountId),
+        // The new owner does not need a share of their own profile.
+        db.prepare("DELETE FROM profile_shares WHERE user_id=? AND grantee_account_id=?").bind(id, target.id),
+      ]);
+      return go("/users", t("share.transferred", { name: target.display_name }));
+    }
+    const shareLeave = /^\/shares\/(\d+)\/leave$/.exec(path);
+    if (shareLeave) {
+      await run(
+        db,
+        "DELETE FROM profile_shares WHERE user_id=? AND grantee_account_id=?",
+        Number(shareLeave[1]),
+        me.accountId,
+      );
+      return go("/settings", t("share.left"));
+    }
     const userPath = /^\/users\/(\d+)$/.exec(path);
     if (userPath) {
       const id = Number(userPath[1]);
@@ -3362,7 +3591,11 @@ async function browserPost(
         ? "/users"
         : path.startsWith("/readings")
           ? "/readings"
-          : path;
+          : path.startsWith("/accounts")
+            ? "/accounts"
+            : path.startsWith("/shares")
+              ? "/settings"
+              : path;
     return go(destination, safeError(error));
   }
 }

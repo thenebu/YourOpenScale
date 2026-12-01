@@ -110,9 +110,14 @@ export async function countUnassigned(db: D1Database, principal: Principal): Pro
 }
 
 /** Active profiles the principal may read (own and shared), for the navigation. */
-export async function activeUsers(db: D1Database, principal: Principal): Promise<{ id: number; name: string }[]> {
+export async function activeUsers(
+  db: D1Database,
+  principal: Principal,
+): Promise<{ id: number; name: string; shared?: boolean }[]> {
   const result = await db
-    .prepare(`SELECT id,name FROM users WHERE active=1 AND id IN ${visibleProfilesSql(principal)} ORDER BY name,id`)
-    .all<{ id: number; name: string }>();
-  return result.results.map((u) => ({ id: u.id, name: u.name }));
+    .prepare(
+      `SELECT id,name,account_id IS NOT ${Number(principal.accountId)} AS shared FROM users WHERE active=1 AND id IN ${visibleProfilesSql(principal)} ORDER BY name,id`,
+    )
+    .all<{ id: number; name: string; shared: number }>();
+  return result.results.map((u) => (u.shared ? { id: u.id, name: u.name, shared: true } : { id: u.id, name: u.name }));
 }

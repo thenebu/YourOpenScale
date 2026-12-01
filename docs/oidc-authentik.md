@@ -11,9 +11,11 @@ and sees only their own profiles and measurements.
 | Sign-in | One admin password | Authentik account |
 | Profiles | Everyone sees all | Each account sees its own (plus profiles shared with it) |
 | Admin | Everything | Scales, firmware, bridge. **No** access to other accounts' measurements |
-| Full backup in Settings | Yes | No: back up the SQLite file or the D1 database |
-| Sync password (`reader:<password>`) | All profiles | Only the profiles of the original household (account 1) |
-| App API tokens (`/api/v1`) | All profiles | Profiles of the token's account |
+| Sharing | – | The owner shares a profile read-only with other accounts, or transfers it (*Manage → People → Edit*) |
+| Backup in Settings | Full household | *My data*: export and import of the account's own profiles. Full backup: the SQLite file or the D1 database |
+| Sync API (`reader:<password>`) | Household password, all profiles | Personal token as password: own and shared profiles. The household password still reaches account 1 unless `YOW_LEGACY_SYNC_PASSWORD=0` |
+| App API tokens (`/api/v1`) | All profiles | Own and shared profiles of the token's account |
+| Accounts | – | *Manage → Accounts* (admins): list, disable, enable |
 
 The scale itself is unchanged. Profile short names on a shared scale's display
 are visible to everyone standing in front of it, so do not use full names for
@@ -47,6 +49,7 @@ slash, exactly as shown in the provider overview as "OpenID Configuration Issuer
 | `OIDC_ALLOWED_GROUP` | no | Only members may sign in |
 | `OIDC_PROVIDER_NAME` | no | Button label, default `Authentik` |
 | `YOW_LOCAL_LOGIN` | no | `1` keeps the old admin password as emergency access to account 1 |
+| `YOW_LEGACY_SYNC_PASSWORD` | no | `0` turns off the household Sync API password; only personal tokens work |
 
 Docker: put them in `docker/.env`. Node: environment variables of
 `npm run server:start`. Cloudflare: `vars` in `wrangler.jsonc` plus a secret for
@@ -60,6 +63,11 @@ existing data**. Taking over links account 1 to that Authentik account; starting
 empty creates a new account and leaves account 1 unlinked. Everyone else gets a
 new, empty account at their first sign-in and creates their profiles under
 *Manage → People*.
+
+After the takeover the admin owns every existing profile. Once the other people
+have signed in once, hand each their profile with *Manage → People → Edit →
+Give this profile to*. Their measurements move with it. Apple Health shortcuts
+then need a personal token of the new owner as password.
 
 Accounts are matched by issuer and subject (`sub`), never by e-mail address.
 

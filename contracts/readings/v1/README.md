@@ -1,7 +1,13 @@
 # Readings API
 
-Use HTTP Basic authentication with username `reader` and the household Sync API
-password. A user reference is a numeric ID or an unambiguous three-letter name.
+Use HTTP Basic authentication with username `reader` and, as the password, a
+personal API token (`yos_…`, Settings → App API tokens) or the household Sync API
+password. A token reaches the profiles of its account and those shared with it;
+the household password reaches the profiles of the original household (account
+1) and can be switched off with `YOW_LEGACY_SYNC_PASSWORD=0`. `health-sync/ack`
+needs a profile of the caller's own account. Other profiles answer 404. A user
+reference is a numeric ID or a three-letter name, unambiguous among the
+profiles the caller may read.
 
 ```sh
 curl --user reader 'https://YOUR_SERVER/api/users/ALX/readings?since=2026-01-01&limit=100'

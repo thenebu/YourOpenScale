@@ -17,6 +17,7 @@ interface Env {
   OIDC_ALLOWED_GROUP?: string;
   OIDC_PROVIDER_NAME?: string;
   YOW_LOCAL_LOGIN?: string;
+  YOW_LEGACY_SYNC_PASSWORD?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };
 }
 
@@ -28,6 +29,7 @@ export default {
     const response = await handleApp(request, {
       ...env,
       oidc: oidcConfigFromEnv(env),
+      legacySyncPassword: env.YOW_LEGACY_SYNC_PASSWORD !== "0",
       ALLOW_HTTP_SCALE: true,
       bridgeRequest: (request, adminId) => {
         if (!env.YOW_BRIDGE)

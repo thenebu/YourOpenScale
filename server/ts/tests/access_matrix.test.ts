@@ -87,13 +87,19 @@ async function harness() {
   const send = async (
     who: Who | null,
     path: string,
-    init: { form?: Record<string, string>; bearer?: string; json?: unknown } = {},
+    init: { form?: Record<string, string>; bearer?: string; basic?: string; json?: unknown; multipart?: FormData } = {},
   ) => {
     const headers: Record<string, string> = { Origin: "http://localhost" };
     if (who) headers.Cookie = sessions[who].cookie;
     if (init.bearer) headers.Authorization = `Bearer ${init.bearer}`;
-    let body: string | undefined;
+    if (init.basic) headers.Authorization = `Basic ${btoa(`reader:${init.basic}`)}`;
+    let body: string | FormData | undefined;
     let method = "GET";
+    if (init.multipart) {
+      method = "POST";
+      if (who) init.multipart.set("_csrf", sessions[who].csrf);
+      body = init.multipart;
+    }
     if (init.form) {
       method = "POST";
       body = new URLSearchParams({ _csrf: who ? sessions[who].csrf : "", ...init.form }).toString();
@@ -108,7 +114,7 @@ async function harness() {
     const response = await handleApp(new Request(`http://localhost${path}`, { method, headers, body }), env);
     return { status: response.status, text: await response.text(), location: response.headers.get("Location") };
   };
-  return { db, env, send, claimableId, orphanId, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { db, env, send, sessions, claimableId, orphanId, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 /** Markers a principal may never receive. */
@@ -154,6 +160,9 @@ const ROUTES: [string, Record<Who, number>][] = [
   ["/api/scales/1/connection-status", { alice: 403, bob: 403, eve: 403, admin: 200 }],
   ["/api/config/time", { alice: 403, bob: 403, eve: 403, admin: 200 }],
   ["/api/bridge/status", { alice: 403, bob: 403, eve: 403, admin: 503 }],
+  ["/accounts", { alice: 404, bob: 404, eve: 404, admin: 200 }],
+  // Own data only: shared profiles stay with their owner.
+  ["/api/account/export", { alice: 200, bob: 200, eve: 200, admin: 200 }],
   // The full household backup is not offered with OIDC.
   ["/api/backup/export", { alice: 404, bob: 404, eve: 404, admin: 404 }],
 ];
@@ -308,6 +317,151 @@ test("password sessions stop working once OIDC replaces the password login", asy
     assert.equal(allowed.status, 200);
   } finally {
     h.cleanup();
+  }
+});
+
+test("sharing: owners share and revoke, grantees read only and may leave", async () => {
+  const h = await harness();
+  try {
+    assert.equal((await h.send("eve", "/users/10/overview")).status, 404);
+    // Only the owner shares, only with known OIDC accounts.
+    assert.equal((await h.send("bob", "/users/10/shares", { form: { account_id: String(ACCOUNT.eve) } })).status, 404);
+    assert.equal((await h.send("alice", "/users/10/shares", { form: { account_id: "1" } })).location?.startsWith("/users?notice="), true);
+    assert.equal((await h.send("eve", "/users/10/overview")).status, 404, "unlinked legacy account cannot receive shares");
+    assert.equal((await h.send("alice", "/users/10/shares", { form: { account_id: String(ACCOUNT.eve) } })).status, 303);
+    assert.equal((await h.send("eve", "/users/10/overview")).status, 200);
+    assert.ok((await h.send("eve", "/settings")).text.includes(ALICE), "settings list profiles shared with me");
+    // Read only: no goal, no edit.
+    assert.equal((await h.send("eve", "/users/10/goal", { form: { goal_weight: "60" } })).status, 404);
+    // The owner sees the grantee in the profile dialog.
+    assert.ok((await h.send("alice", "/users")).text.includes("Account eve"));
+    await h.send("alice", `/users/10/shares/${ACCOUNT.eve}/revoke`, { form: {} });
+    assert.equal((await h.send("eve", "/users/10/overview")).status, 404);
+    // A grantee can drop a share.
+    await h.send("bob", "/shares/10/leave", { form: {} });
+    assert.equal((await h.send("bob", "/users/10/overview")).status, 404);
+    // Shared profiles are marked in the navigation.
+    await h.send("alice", "/users/10/shares", { form: { account_id: String(ACCOUNT.bob) } });
+    assert.match((await h.send("bob", "/")).text, new RegExp(`${ALICE} <span class="badge">shared</span>`));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("transfer: the owner hands a profile with its readings to another account", async () => {
+  const h = await harness();
+  try {
+    assert.equal((await h.send("bob", "/users/10/transfer", { form: { account_id: String(ACCOUNT.bob) } })).status, 404);
+    assert.equal((await h.send("alice", "/users/10/transfer", { form: { account_id: String(ACCOUNT.bob) } })).status, 303);
+    assert.equal((await h.send("alice", "/users/10/overview")).status, 404);
+    assert.ok((await h.send("bob", "/users")).text.includes('id="edit-user-10"'));
+    assert.equal((await h.db.prepare("SELECT COUNT(*) AS n FROM profile_shares WHERE user_id=10").first<{ n: number }>())!.n, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("accounts page: admins disable and enable others, never themselves", async () => {
+  const h = await harness();
+  try {
+    const page = (await h.send("admin", "/accounts")).text;
+    assert.ok(page.includes("Account eve") && page.includes("Original household"));
+    assert.equal((await h.send("alice", `/accounts/${ACCOUNT.eve}/disable`, { form: {} })).status, 404);
+    await h.send("admin", `/accounts/${ACCOUNT.admin}/disable`, { form: {} });
+    assert.equal((await h.send("admin", "/accounts")).status, 200, "admins cannot lock themselves out");
+    await h.send("admin", `/accounts/${ACCOUNT.eve}/disable`, { form: {} });
+    assert.equal((await h.send("eve", "/")).status, 303);
+    await h.send("admin", `/accounts/${ACCOUNT.eve}/enable`, { form: {} });
+    // The session rows were deleted: Eve signs in again (here: a new session row).
+    assert.ok(await h.db.prepare("SELECT 1 FROM accounts WHERE id=? AND disabled_at IS NULL").bind(ACCOUNT.eve).first());
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("Sync API: personal tokens as the reader password, scoped like the account", async () => {
+  const h = await harness();
+  try {
+    const mint = async (who: Who) => JSON.parse((await h.send(who, "/api/ui/tokens", { form: { name: "shortcut" } })).text).token as string;
+    const bob = await mint("bob");
+    const eve = await mint("eve");
+    assert.equal((await h.send(null, "/api/users/BOB/readings", { basic: bob })).status, 200);
+    const shared = await h.send(null, "/api/users/ALI/weights", { basic: bob });
+    assert.equal(shared.status, 200);
+    assert.ok(shared.text.includes(ALICE_KG));
+    for (const path of ["/api/users/10/readings", "/api/users/ALI/weights", "/api/users/20/health-sync/next"]) {
+      const r = await h.send(null, path, { basic: eve });
+      assert.equal(r.status, 404, path);
+      for (const marker of FORBIDDEN.eve) assert.equal(r.text.includes(marker), false, `${path} leaks ${marker}`);
+    }
+    // Acknowledging writes a receipt: own profiles only.
+    const reading = (await h.db.prepare("SELECT id FROM readings WHERE user_id=10 LIMIT 1").first<{ id: number }>())!.id;
+    const ack = (who: string, profile: number) =>
+      handleApp(new Request(`http://localhost/api/users/${profile}/health-sync/ack?reading_id=${reading}`, { method: "POST", headers: { Authorization: `Basic ${btoa(`reader:${who}`)}` } }), h.env);
+    assert.equal((await ack(bob, 10)).status, 404);
+    assert.equal((await h.send(null, "/api/users/BOB/readings", { basic: "yos_wrong" })).status, 401);
+    // The household password can be switched off.
+    h.env.legacySyncPassword = false;
+    assert.equal((await h.send(null, "/api/users/BOB/readings", { basic: "test-password" })).status, 401);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("account export holds own profiles only and imports as new profiles of the importer", async () => {
+  const h = await harness();
+  const target = await harness();
+  try {
+    const exported = await h.send("bob", "/api/account/export");
+    assert.ok(exported.text.includes(BOB) && exported.text.includes(BOB_KG.replace(".", "")));
+    assert.equal(exported.text.includes(ALICE), false, "shared profiles are not exported");
+    // Import into another installation as Eve: new id, Eve's account, readings attached.
+    const file = new FormData();
+    file.set("export", new File([exported.text], "bob.json", { type: "application/json" }));
+    file.set("confirmed", "1");
+    const imported = await target.send("eve", "/api/account/import", { multipart: file });
+    assert.equal(imported.status, 303, imported.text);
+    assert.match(new URL(imported.location ?? "/", "http://x").searchParams.get("notice") ?? "", /1 profiles and 0 measurements \(4 already present/);
+    const copy = await target.db.prepare("SELECT id,account_id FROM users WHERE name=? AND id<>20").bind(BOB).first<{ id: number; account_id: number }>();
+    assert.equal(copy?.account_id, ACCOUNT.eve);
+    // Existing payloads were skipped, so Bob's original readings stay Bob's.
+    assert.equal((await target.db.prepare("SELECT COUNT(*) AS n FROM readings WHERE user_id=20").first<{ n: number }>())!.n, 4);
+    // A file whose readings name a profile it does not contain is refused.
+    const bad = JSON.parse(exported.text);
+    bad.readings[0].profile = 10;
+    const forged = new FormData();
+    forged.set("export", new File([JSON.stringify(bad)], "bad.json"));
+    forged.set("confirmed", "1");
+    assert.match((await target.send("eve", "/api/account/import", { multipart: forged })).text, /missing from the export/);
+  } finally {
+    h.cleanup();
+    target.cleanup();
+  }
+});
+
+test("account import into an empty installation recreates readings", async () => {
+  const h = await harness();
+  const dir = mkdtempSync(join(tmpdir(), "yow-acct-import-"));
+  try {
+    const exported = await h.send("alice", "/api/account/export");
+    const db = new LocalSqlite(join(dir, "b.db")).asD1();
+    const env: AppEnv = { DB: db, oidc: h.env.oidc };
+    await db.prepare("INSERT INTO accounts(id,oidc_issuer,oidc_sub,display_name,is_admin,created_at) VALUES(9,'https://idp.invalid/app','sub-new','New home',0,1)").run();
+    await db.prepare("INSERT INTO scales(id,label,model,mac,secret) VALUES(7,'Bath','WBS03','020000000001','0123456789abcdef')").run();
+    const token = sha("t-new");
+    await db.prepare("INSERT INTO admin_sessions(token_hash,csrf,is_admin,auth_version,expires_at,account_id,auth_method) VALUES(?,?,1,0,?,9,'oidc')").bind(sha(token), "c".repeat(48), 9_999_999_999).run();
+    const form = new FormData();
+    form.set("_csrf", "c".repeat(48));
+    form.set("confirmed", "1");
+    form.set("export", new File([exported.text], "alice.json"));
+    const r = await handleApp(new Request("http://localhost/api/account/import", { method: "POST", headers: { Cookie: `yow_session=${token}`, Origin: "http://localhost" }, body: form }), env);
+    assert.equal(r.status, 303);
+    const profile = await db.prepare("SELECT id FROM users WHERE account_id=9").first<{ id: number }>();
+    assert.ok(profile);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM readings WHERE user_id=? AND scale_id=7").bind(profile!.id).first<{ n: number }>())!.n, 4);
+  } finally {
+    h.cleanup();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
