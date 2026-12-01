@@ -485,8 +485,15 @@ test("scale battery level survives backup, is validated, and older backups defau
   try {
     await seed(store);
     await store.prepare("UPDATE scales SET battery_level=64,battery_at=1793000000 WHERE id=7").run();
+    await store.prepare("INSERT INTO battery_log(scale_id,at,level) VALUES(7,1792000000,71),(7,1793000000,64)").run();
+    await store.prepare("UPDATE readings SET battery_level=71").run();
     const backup = await exportBackup(store.asD1());
     assert.equal(backup.sections.scales[0].battery_level, 64);
+    assert.equal(backup.sections.battery_log.length, 2);
+    assert.equal(backup.sections.readings[0].battery_level, 71);
+    const badLog = structuredClone(backup);
+    (badLog.sections.battery_log[0] as any).level = 150;
+    await assert.rejects(stageBackup(store.asD1(), JSON.stringify(badLog), "admin"), /Invalid battery level/);
     for (const [level, when] of [[101, 1793000000], [-1, 1793000000], [6.5, 1793000000], ["64", 1793000000], [64, null], [null, 1793000000]]) {
       const invalid = structuredClone(backup);
       (invalid.sections.scales[0] as any).battery_level = level;
@@ -498,11 +505,17 @@ test("scale battery level survives backup, is validated, and older backups defau
       if (legacy) {
         delete copy.sections.scales[0].battery_level;
         delete copy.sections.scales[0].battery_at;
+        delete (copy.sections as any).battery_log;
+        for (const r of copy.sections.readings) delete r.battery_level;
       }
       const stage = await stageBackup(store.asD1(), JSON.stringify(copy), "admin");
       await commitBackup(store.asD1(), stage.id, stage.digest, "admin", "replace", false);
       const row = (await store.prepare("SELECT battery_level FROM scales WHERE id=7").first<any>())!;
       assert.equal(row.battery_level, legacy ? null : 64);
+      const logged = (await store.prepare("SELECT COUNT(*) AS n FROM battery_log").first<any>())!.n;
+      assert.equal(logged, legacy ? 0 : 2);
+      const stamped = (await store.prepare("SELECT battery_level FROM readings LIMIT 1").first<any>())!.battery_level;
+      assert.equal(stamped, legacy ? null : 71);
     }
   } finally {
     store.close();

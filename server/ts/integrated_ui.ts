@@ -6,7 +6,7 @@ import { escapeHtml as e, hidden, timeLabel } from "./ui.ts";
 import { WEB_APP_VERSION } from "./version.ts";
 import { icon } from "./views/icons.ts";
 import { buttonLink, kv, pageHeader, raw } from "./views/components.ts";
-import { LOW_BATTERY, batteryBadge } from "./views/battery.ts";
+import { LOW_BATTERY, batteryBadge, batteryLifeBlock } from "./views/battery.ts";
 type Row = Record<string, any>;
 
 export function timeZoneSelect(name: string, value = "", id = ""): string {
@@ -103,7 +103,8 @@ function batteryRow(s: Row): string {
   const level = Number(s.battery_level);
   const low = level <= LOW_BATTERY ? ` <span class="badge badge-bad">${e(t("battery.replace"))}</span>` : "";
   const when = s.battery_at ? `<span class="hint battery-when">${e(t("battery.reported", { when: timeLabel(s.battery_at) }))}</span>` : "";
-  return `<tr class="battery-row"><th>${e(t("battery.title"))}</th><td>${batteryBadge(level)}${low}${when}</td></tr>`;
+  const life = Array.isArray(s.battery_log) ? batteryLifeBlock(s.battery_log, s.time_zone ?? null) : "";
+  return `<tr class="battery-row"><th>${e(t("battery.title"))}</th><td>${batteryBadge(level)}${low}${when}${life}</td></tr>`;
 }
 export function scalesWorkspace(
   scales: Row[],

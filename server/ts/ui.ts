@@ -9,7 +9,7 @@ import { WEB_APP_VERSION } from "./version.ts";
 import { assetTags } from "./assets.ts";
 import { icon } from "./views/icons.ts";
 import { badge, card, chip, emptyState, kv, pageHeader, segmented } from "./views/components.ts";
-import { batteryStrip, type BatteryScale } from "./views/battery.ts";
+import { batteryCell, batteryStrip, type BatteryScale } from "./views/battery.ts";
 type Row = Record<string, any>;
 export const escapeHtml = (value: unknown): string =>
   String(value ?? "").replace(
@@ -278,11 +278,12 @@ export function readingsPage(
   const deletable = (r: Row) => !r.user_id || own.has(Number(r.user_id));
   const anyActions = readings.some(deletable);
   const back = nav.back ?? "/readings";
-  const head = `<th scope="col">${e(t("readings.when"))}</th><th scope="col" class="num">${e(metricTitle(metric))}</th><th scope="col">${e(t("readings.user"))}</th><th scope="col">${e(t("readings.scale"))}</th>${ack ? `<th scope="col">${e(t("readings.healthSync"))}</th>` : ""}${anyActions ? `<th scope="col" class="actions-col"><span class="visually-hidden">${e(t("readings.actions"))}</span></th>` : ""}`;
+  const showBattery = readings.some((r) => r.battery_level !== null && r.battery_level !== undefined);
+  const head = `<th scope="col">${e(t("readings.when"))}</th><th scope="col" class="num">${e(metricTitle(metric))}</th><th scope="col">${e(t("readings.user"))}</th><th scope="col">${e(t("readings.scale"))}</th>${showBattery ? `<th scope="col" class="num">${e(t("battery.title"))}</th>` : ""}${ack ? `<th scope="col">${e(t("readings.healthSync"))}</th>` : ""}${anyActions ? `<th scope="col" class="actions-col"><span class="visually-hidden">${e(t("readings.actions"))}</span></th>` : ""}`;
   const body = readings
     .map(
       (r) =>
-        `<tr data-reading-id="${e(r.id)}"${r.user_id ? "" : ' class="row-unassigned"'}><td>${readingTime(r)}</td><td class="num">${metricLabel(r, metric, unit)}</td><td>${r.user_id ? `<a class="link" href="/users/${e(r.user_id)}/overview">${e(r.user_name)}</a>` : badge(t("common.unassigned"), "warn")}</td><td>${e(r.scale_label)}</td>${ack ? `<td>${healthSyncStatus(r)}</td>` : ""}${
+        `<tr data-reading-id="${e(r.id)}"${r.user_id ? "" : ' class="row-unassigned"'}><td>${readingTime(r)}</td><td class="num">${metricLabel(r, metric, unit)}</td><td>${r.user_id ? `<a class="link" href="/users/${e(r.user_id)}/overview">${e(r.user_name)}</a>` : badge(t("common.unassigned"), "warn")}</td><td>${e(r.scale_label)}</td>${showBattery ? batteryCell(r.battery_level) : ""}${ack ? `<td>${healthSyncStatus(r)}</td>` : ""}${
           anyActions
             ? `<td class="actions-cell">${
                 !deletable(r)
@@ -324,17 +325,18 @@ export function userReadingsPage(
   const chipRow = chip(pageHref(base, { metric: metricParam, outliers: nav.outliersOnly ? null : 1 }), t("readings.outliersOnly"), !!nav.outliersOnly);
   const ack = metric === 1 && hasAck(readings);
   const flags = nav.flags ?? new Map<number, string>();
+  const showBattery = readings.some((r) => r.battery_level !== null && r.battery_level !== undefined);
   const body = readings
     .map((r) => {
       const flag = flags.get(Number(r.id));
-      return `<tr data-reading-id="${e(r.id)}"${flag ? ' class="row-flagged"' : ""}><td>${readingTime(r)}</td><td class="num">${metricLabel(r, metric, unit)}${flag ? ` <span class="badge badge-warn" title="${e(t("readings.leftOut", { reason: flag }))}">${e(t("readings.outlier"))}</span>` : ""}</td><td>${e(r.scale_label)}</td><td>${e(r.attribution)}</td>${ack ? `<td>${healthSyncStatus(r)}</td>` : ""}${nav.csrf ? `<td class="actions-cell">${deleteReadingForm(r.id, nav.csrf, nav.back ?? base)}</td>` : ""}</tr>`;
+      return `<tr data-reading-id="${e(r.id)}"${flag ? ' class="row-flagged"' : ""}><td>${readingTime(r)}</td><td class="num">${metricLabel(r, metric, unit)}${flag ? ` <span class="badge badge-warn" title="${e(t("readings.leftOut", { reason: flag }))}">${e(t("readings.outlier"))}</span>` : ""}</td><td>${e(r.scale_label)}</td><td>${e(r.attribution)}</td>${showBattery ? batteryCell(r.battery_level) : ""}${ack ? `<td>${healthSyncStatus(r)}</td>` : ""}${nav.csrf ? `<td class="actions-cell">${deleteReadingForm(r.id, nav.csrf, nav.back ?? base)}</td>` : ""}</tr>`;
     })
     .join("");
   return `${pageHeader({ title: t("readings.rawTitle"), subtitle: t("readings.rawSubtitle", { name: String(user.name) }), back: { href: `/users/${n(user.id)}/overview`, text: String(user.name) } })}
     <div class="filter-row">${picker}${chipRow}</div>
     ${
       readings.length
-        ? `<div class="table-wrap readings-table"><table class="table"><thead><tr><th scope="col">${e(t("readings.when"))}</th><th scope="col" class="num">${e(metricTitle(metric))}</th><th scope="col">${e(t("readings.scale"))}</th><th scope="col">${e(t("readings.attribution"))}</th>${ack ? `<th scope="col">${e(t("readings.healthSync"))}</th>` : ""}${nav.csrf ? `<th scope="col" class="actions-col"><span class="visually-hidden">${e(t("readings.actions"))}</span></th>` : ""}</tr></thead><tbody>${body}</tbody></table></div>${pager(nav.newer, nav.older)}`
+        ? `<div class="table-wrap readings-table"><table class="table"><thead><tr><th scope="col">${e(t("readings.when"))}</th><th scope="col" class="num">${e(metricTitle(metric))}</th><th scope="col">${e(t("readings.scale"))}</th><th scope="col">${e(t("readings.attribution"))}</th>${showBattery ? `<th scope="col" class="num">${e(t("battery.title"))}</th>` : ""}${ack ? `<th scope="col">${e(t("readings.healthSync"))}</th>` : ""}${nav.csrf ? `<th scope="col" class="actions-col"><span class="visually-hidden">${e(t("readings.actions"))}</span></th>` : ""}</tr></thead><tbody>${body}</tbody></table></div>${pager(nav.newer, nav.older)}`
         : emptyState({ icon: "scale", title: nav.outliersOnly ? t("readings.noFlagged") : t("readings.noneForUser") })
     }`;
 }

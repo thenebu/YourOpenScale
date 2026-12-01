@@ -2397,6 +2397,12 @@ async function handleAppInner(
           scale.id,
         )
       ).map((r) => r.user_id);
+    for (const scale of scales)
+      scale.battery_log = await rows(
+        db,
+        "SELECT at,level FROM battery_log WHERE scale_id=? ORDER BY at",
+        scale.id,
+      );
     return page(t("page.scales"), scalesWorkspace(scales, csrf, localUsers), "/scales");
   }
   if (path === "/users" || /^\/users\/\d+$/.test(path)) {

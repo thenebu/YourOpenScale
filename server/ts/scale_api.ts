@@ -553,6 +553,9 @@ async function newSession(
       env.DB.prepare(
         `UPDATE scales SET battery_level=?,battery_at=? WHERE id=? AND ${present}`,
       ).bind(battery, timestamp, scale.id, token),
+      env.DB.prepare(
+        `INSERT OR REPLACE INTO battery_log(scale_id,at,level) SELECT ?,?,? WHERE ${present}`,
+      ).bind(scale.id, timestamp, battery, token),
     );
   }
   const reportedVersion = sessionFirmware(params, scale.model);
@@ -1046,8 +1049,9 @@ async function measure(
     statements.push(
       env.DB.prepare(
         "INSERT INTO readings(scale_id,user_id,attribution,candidate_ids,attribstatus,meastime," +
-          "time_quality,weight_value,weight_unit,measures_json,group_json,payload_hash,first_received_at,last_received_at) " +
-          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(payload_hash) DO UPDATE SET " +
+          "time_quality,weight_value,weight_unit,measures_json,group_json,payload_hash,first_received_at,last_received_at,battery_level) " +
+          // The level the scale reported when this session opened (sessions last minutes, the level is minutes old at most).
+          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT battery_level FROM scales WHERE id=? AND battery_at>=?)) ON CONFLICT(payload_hash) DO UPDATE SET " +
           "attempts=attempts+1,last_received_at=excluded.last_received_at",
       ).bind(
         scale.id,
@@ -1064,6 +1068,8 @@ async function measure(
         digest,
         timestamp,
         timestamp,
+        scale.id,
+        timestamp - 3600,
       ),
     );
   }

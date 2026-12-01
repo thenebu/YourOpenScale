@@ -8,6 +8,7 @@ All notable changes to YourOpenScale are documented here. The format follows
 
 ### Added
 - Scale battery level: stored from every Wi-Fi session (`batterylvl`, migration 0013 `scales.battery_level`/`battery_at`), shown on the dashboard and the Scales page; green above 50 %, amber down to 21 %, red with "Replace batteries" at 20 % or less. Included in backups; older backups restore with no level. Idea from upstream PR #26. The readings page shows the same battery strip.
+- Battery history (migration 0014): each reading stores the level reported in the session that uploaded it (new "Battery" column in the readings tables), and every reported level goes into `battery_log`. The Scales page shows the level over time and, since the last battery change, the drain per month and the estimated dates for 20 % and empty. Both are in backups; older backups restore without them.
 - Trash button on every reading the signed-in account may delete (readings of its own profiles and unassigned readings it can see), on the readings page and the per-person raw readings. Profiles shared read-only show none. Deleting a person's latest weigh-in moves the scale's recognition weight to the newest remaining one.
 
 ### Changed

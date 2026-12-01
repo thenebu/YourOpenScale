@@ -88,3 +88,12 @@
 .battery-item, .battery-item:hover { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-text-muted); text-decoration: none; border-bottom: 0; background-image: none; }
 .battery-strip { margin-top: calc(-1 * var(--space-2)); }
 .battery-low { color: var(--color-bad); font-weight: 600; }
+.battery-cell { font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.battery-cell.battery-good { color: var(--color-good); }
+.battery-cell.battery-warn { color: var(--color-warn); }
+.battery-cell.battery-bad { color: var(--color-bad); font-weight: 600; }
+.battery-life { display: grid; gap: var(--space-1); margin-top: var(--space-2); max-width: 320px; }
+.battery-life .hint { margin: 0; }
+.battery-chart { width: 100%; height: 64px; border-radius: var(--radius-sm); background: var(--color-surface-sunken); }
+.battery-chart-line { stroke: var(--color-good); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.battery-chart-low { stroke: var(--color-bad); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; opacity: 0.7; }

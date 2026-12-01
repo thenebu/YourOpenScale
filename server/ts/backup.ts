@@ -20,10 +20,11 @@ const columns: Record<string, string[]> = {
     ),
   scale_users: "scale_id user_id rank".split(" "),
   readings:
-    "id scale_id user_id attribution candidate_ids attribstatus meastime time_quality weight_value weight_unit measures_json group_json payload_hash first_received_at last_received_at attempts".split(
+    "id scale_id user_id attribution candidate_ids attribstatus meastime time_quality weight_value weight_unit measures_json group_json payload_hash first_received_at last_received_at attempts battery_level".split(
       " ",
     ),
   health_sync_receipts: "user_id reading_id synced_at".split(" "),
+  battery_log: "scale_id at level".split(" "),
   reviewed_captures: "scale_id digest document captured_at".split(" "),
   events:
     "id scale_id event_type epoch user_id data_json payload_hash received_at attempts".split(
@@ -109,6 +110,8 @@ function parse(raw: string): Backup {
   b.format = "YOW-backup-v1";
   if (Object.keys(b.sections).some((key) => !sections.includes(key)))
     throw new Error("Backup contains an unknown section");
+  // Backups from before the battery log have no such section.
+  if (!("battery_log" in b.sections)) b.sections.battery_log = [];
   let count = 0;
   for (const section of sections) {
     const data = b.sections[section];
@@ -128,6 +131,8 @@ function parse(raw: string): Backup {
         !("reference_weight_at" in row)
       )
         row.reference_weight_at = null;
+      if (section === "readings" && row && typeof row === "object" && !("battery_level" in row))
+        row.battery_level = null;
       // Backups from before battery tracking: no level known yet.
       if (section === "scales" && row && typeof row === "object") {
         if (!("battery_level" in row)) row.battery_level = null;
@@ -195,6 +200,11 @@ function parse(raw: string): Backup {
           (row.battery_level === null) !== (row.battery_at === null))
       )
         throw new Error("Invalid scale battery level");
+      if (
+        (section === "readings" && row.battery_level !== null && !integer(row.battery_level, 0, 100)) ||
+        (section === "battery_log" && (!integer(row.level, 0, 100) || !integer(row.at, 1, now() + 300)))
+      )
+        throw new Error("Invalid battery level");
       if ("id" in row && !integer(row.id, 1))
         throw new Error(`Invalid ${section} ID`);
       if (
@@ -444,6 +454,7 @@ export async function commitBackup(
       "auth_failures",
       "challenges",
       "health_sync_receipts",
+      "battery_log",
       "scale_users",
       "readings",
       "reviewed_captures",
@@ -497,6 +508,7 @@ export async function commitBackup(
         scale_users: "scale_id,user_id",
         readings: "payload_hash",
         health_sync_receipts: "user_id,reading_id",
+        battery_log: "scale_id,at",
         reviewed_captures: "scale_id",
         events: "payload_hash",
       } as Record<string, string>
