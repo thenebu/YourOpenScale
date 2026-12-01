@@ -356,7 +356,10 @@ export function buildUserAnalysis(input: AnalysisInput): UserAnalysis {
     years: weightS ? yearOverlay(weightS.daily) : null,
   };
 
-  const recs = weightS ? records(weightS.daily, weightS.trend, habits.streaks, now) : [];
+  const recs = weightS
+    ? records(weightS.daily, weightS.trend, habits.streaks, now,
+      dailySeries(weightS.readings, weightS.type, { morningOnly: false, exclude: new Set(weightS.flags.keys()) }))
+    : [];
 
   const quality = (): QualityReport => {
     let untrustedClock = 0;

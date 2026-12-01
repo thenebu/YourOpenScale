@@ -1,6 +1,7 @@
 /** Reading queries for the analytics (WP-07). The only analytics module that touches the DB. */
 import { metricValue, storedMeasures } from "../metrics.ts";
 import type { Goal, Reading } from "../analysis/types.ts";
+import { readingVisibleSql, visibleProfilesSql, type Principal } from "../access.ts";
 
 const TIME =
   "CASE WHEN r.time_quality='trusted' THEN r.meastime ELSE r.first_received_at END";
@@ -100,14 +101,23 @@ export async function saveGoal(db: D1Database, userId: number, goal: Goal | null
     .run();
 }
 
-export async function countUnassigned(db: D1Database): Promise<number> {
-  const row = await db.prepare("SELECT COUNT(*) AS count FROM readings WHERE user_id IS NULL").first<{ count: number }>();
+/** Unassigned readings the principal could claim (see access.ts). */
+export async function countUnassigned(db: D1Database, principal: Principal): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS count FROM readings r WHERE r.user_id IS NULL AND ${readingVisibleSql(principal)}`)
+    .first<{ count: number }>();
   return Number(row?.count ?? 0);
 }
 
-export async function activeUsers(db: D1Database): Promise<{ id: number; name: string }[]> {
+/** Active profiles the principal may read (own and shared), for the navigation. */
+export async function activeUsers(
+  db: D1Database,
+  principal: Principal,
+): Promise<{ id: number; name: string; shared?: boolean }[]> {
   const result = await db
-    .prepare("SELECT id,name FROM users WHERE active=1 ORDER BY name,id")
-    .all<{ id: number; name: string }>();
-  return result.results.map((u) => ({ id: u.id, name: u.name }));
+    .prepare(
+      `SELECT id,name,account_id IS NOT ${Number(principal.accountId)} AS shared FROM users WHERE active=1 AND id IN ${visibleProfilesSql(principal)} ORDER BY name,id`,
+    )
+    .all<{ id: number; name: string; shared: number }>();
+  return result.results.map((u) => (u.shared ? { id: u.id, name: u.name, shared: true } : { id: u.id, name: u.name }));
 }

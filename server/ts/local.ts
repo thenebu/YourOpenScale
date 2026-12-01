@@ -17,6 +17,7 @@ import { LocalSqlite } from "./sqlite.ts";
 import { assetPath } from "./assets.ts";
 import { isPwaPath, pwaResponse } from "./pwa.ts";
 import { allowedBodyLimit, handleApp, requestTooLarge, type AppEnv } from "./app.ts";
+import { oidcConfigFromEnv } from "./oidc.ts";
 import { captureWithings, firmwareOffer } from "./withings_capture.ts";
 import { NodeBridge } from "./bridge_node.ts";
 import { forwardedScheme, isTrustedProxyPeer } from "./proxy.ts";
@@ -178,7 +179,7 @@ export function localListener(
         outgoing.end(Buffer.from(await r.arrayBuffer()));
       };
       // Large limits apply only to a valid admin session; everyone else gets the small default.
-      const limit = await allowedBodyLimit(env.DB, new Request(url, { method: "GET", headers: { cookie: incoming.headers.cookie ?? "" } }));
+      const limit = await allowedBodyLimit(env.DB, new Request(url, { method: "GET", headers: { cookie: incoming.headers.cookie ?? "" } }), env.oidc);
       const declared = Number(incoming.headers["content-length"]);
       if (Number.isFinite(declared) && declared > limit) {
         await tooLarge();
@@ -288,6 +289,8 @@ export async function startLocal() {
     DB: store.asD1(),
     ALLOW_HTTP_SCALE: true,
     YOW_BOOTSTRAP_TOKEN: bootstrap,
+    oidc: oidcConfigFromEnv(config),
+    legacySyncPassword: config.YOW_LEGACY_SYNC_PASSWORD !== "0",
     ASSETS: assets(),
     captureWithings,
     lookupFirmwareOffer: firmwareOffer,

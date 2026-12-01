@@ -13,20 +13,26 @@ const FORM_REVOKE = /^\/settings\/tokens\/(\d+)\/revoke$/;
 const reply = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
+/** Only called after the sign-in check. Tokens belong to the signed-in account. */
+function accountOf(ctx: ForkCtx): number {
+  if (!ctx.principal) throw new Error("Signed-in route without principal");
+  return ctx.principal.accountId;
+}
+
 async function mint(ctx: ForkCtx, name: string) {
   const token = `yos_${Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
   const created = Math.floor(Date.now() / 1000);
   const result = await ctx.db
-    .prepare("INSERT INTO api_tokens(name,token_hash,created_at) VALUES(?,?,?)")
-    .bind(name, await sha256Hex(token), created)
+    .prepare("INSERT INTO api_tokens(name,token_hash,created_at,account_id) VALUES(?,?,?,?)")
+    .bind(name, await sha256Hex(token), created, accountOf(ctx))
     .run();
   return { id: result.meta.last_row_id, name, token, created_at: created };
 }
 
 const revokeToken = async (ctx: ForkCtx, id: number) =>
   (await ctx.db
-    .prepare("UPDATE api_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL")
-    .bind(Math.floor(Date.now() / 1000), id)
+    .prepare("UPDATE api_tokens SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL")
+    .bind(Math.floor(Date.now() / 1000), id, accountOf(ctx))
     .run()).meta.changes > 0;
 
 /** Plain HTML form posts from the settings page (no client script needed). */
@@ -59,7 +65,8 @@ export async function handleTokenRoute(ctx: ForkCtx): Promise<Response | null> {
   if (ctx.method === "GET" && ctx.path === COLLECTION) {
     const tokens = (
       await ctx.db
-        .prepare("SELECT id,name,created_at,last_used_at,revoked_at FROM api_tokens ORDER BY id DESC")
+        .prepare("SELECT id,name,created_at,last_used_at,revoked_at FROM api_tokens WHERE account_id=? ORDER BY id DESC")
+        .bind(accountOf(ctx))
         .all()
     ).results;
     return reply({ tokens });

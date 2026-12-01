@@ -82,17 +82,29 @@ function metricTitle(type: number): string {
   return metricLabelText(type);
 }
 export type LayoutOpts = {
-  users?: { id: number; name: string }[];
+  users?: { id: number; name: string; shared?: boolean }[];
   unassigned?: number;
+  /** Shows the device and firmware pages. */
+  admin?: boolean;
+  /** Shows the account administration (admins with OIDC). */
+  accounts?: boolean;
   theme?: "light" | "dark" | null;
   entries?: ("app" | "charts")[];
   /** Current path + query, used as the `back` target of the footer theme and language links. */
   back?: string;
 };
-const manageGroups = (): { title: string; links: [string, string][] }[] => [
+const manageGroups = (admin = true, accounts = false): { title: string; links: [string, string][] }[] => [
   { title: t("nav.group.peopleData"), links: [["/users", t("nav.users")], ["/import/withings", t("nav.import")]] },
-  { title: t("nav.group.devices"), links: [["/scales", t("nav.scales")], ["/firmware", t("nav.firmware")], ["/sync", t("nav.sync")]] },
-  { title: t("nav.group.system"), links: [["/settings", t("nav.settings")]] },
+  {
+    title: t("nav.group.devices"),
+    links: admin
+      ? [["/scales", t("nav.scales")], ["/firmware", t("nav.firmware")], ["/sync", t("nav.sync")]]
+      : [["/sync", t("nav.sync")]],
+  },
+  {
+    title: t("nav.group.system"),
+    links: accounts ? [["/settings", t("nav.settings")], ["/accounts", t("nav.accounts")]] : [["/settings", t("nav.settings")]],
+  },
 ];
 function themeSwitch(current: "light" | "dark" | null, back: string): string {
   const item = (value: string, label: string, on: boolean) =>
@@ -110,20 +122,21 @@ function navMarkup(csrf: string, active: string, opts: LayoutOpts): string {
     `<a class="nav-link" href="${url}"${active === url ? ' aria-current="page"' : ""}>${label}${extra}</a>`;
   const badge = opts.unassigned && opts.unassigned > 0 ? ` <span class="badge badge-warn" title="${e(t("nav.unassignedTitle"))}">${e(opts.unassigned)}<span class="visually-hidden"> ${e(t("nav.unassignedHidden"))}</span></span>` : "";
   const users = opts.users ?? [];
+  const sharedMark = (u: { shared?: boolean }) => (u.shared ? ` <span class="badge">${e(t("share.badge"))}</span>` : "");
   const people = users.length >= 2
-    ? `<details class="nav-dropdown"><summary class="nav-link"${active.startsWith("/users/") ? ' aria-current="page"' : ""}>${e(t("nav.people"))} ${icon("chevron-down", { size: 14 })}</summary><div class="nav-popover">${users.map((u) => `<a href="/users/${e(u.id)}/overview">${e(u.name)}</a>`).join("")}</div></details>`
+    ? `<details class="nav-dropdown"><summary class="nav-link"${active.startsWith("/users/") ? ' aria-current="page"' : ""}>${e(t("nav.people"))} ${icon("chevron-down", { size: 14 })}</summary><div class="nav-popover">${users.map((u) => `<a href="/users/${e(u.id)}/overview">${e(u.name)}${sharedMark(u)}</a>`).join("")}</div></details>`
     : users.length === 1
       ? `<a class="nav-link" href="/users/${e(users[0].id)}/overview"${active.startsWith("/users/") ? ' aria-current="page"' : ""}>${e(t("nav.overview"))}</a>`
       : "";
   const sheetPeople = users.length >= 2
-    ? `<p class="nav-sheet-heading">${e(t("nav.overviews"))}</p>${users.map((u) => `<a class="nav-link" href="/users/${e(u.id)}/overview">${e(u.name)}</a>`).join("")}`
+    ? `<p class="nav-sheet-heading">${e(t("nav.overviews"))}</p>${users.map((u) => `<a class="nav-link" href="/users/${e(u.id)}/overview">${e(u.name)}${sharedMark(u)}</a>`).join("")}`
     : users.length === 1
       ? `<a class="nav-link" href="/users/${e(users[0].id)}/overview">${e(t("nav.overview"))}</a>`
       : "";
   const manageLink = (url: string, label: string) => `<a href="${url}"${active === url ? ' aria-current="page"' : ""}>${label}</a>`;
-  const manageActive = manageGroups().some((g) => g.links.some(([u]) => active === u || (u === "/users" && active === "/users")));
-  const manage = `<details class="nav-dropdown nav-manage"><summary class="nav-link"${manageActive ? ' aria-current="page"' : ""}>${e(t("nav.manage"))} ${icon("chevron-down", { size: 14 })}</summary><div class="nav-popover nav-popover-end">${manageGroups().map((g) => `<div class="nav-group" role="group" aria-label="${e(g.title)}"><p class="nav-group-title">${e(g.title)}</p>${g.links.map(([u, l]) => manageLink(u, l)).join("")}</div>`).join("")}</div></details>`;
-  const sheetManage = manageGroups().map((g) => `<p class="nav-sheet-heading">${e(g.title)}</p>${g.links.map(([u, l]) => link(u, l)).join("")}`).join("");
+  const manageActive = manageGroups(opts.admin !== false, opts.accounts === true).some((g) => g.links.some(([u]) => active === u || (u === "/users" && active === "/users")));
+  const manage = `<details class="nav-dropdown nav-manage"><summary class="nav-link"${manageActive ? ' aria-current="page"' : ""}>${e(t("nav.manage"))} ${icon("chevron-down", { size: 14 })}</summary><div class="nav-popover nav-popover-end">${manageGroups(opts.admin !== false, opts.accounts === true).map((g) => `<div class="nav-group" role="group" aria-label="${e(g.title)}"><p class="nav-group-title">${e(g.title)}</p>${g.links.map(([u, l]) => manageLink(u, l)).join("")}</div>`).join("")}</div></details>`;
+  const sheetManage = manageGroups(opts.admin !== false, opts.accounts === true).map((g) => `<p class="nav-sheet-heading">${e(g.title)}</p>${g.links.map(([u, l]) => link(u, l)).join("")}`).join("");
   const signOut = (cls: string) => `<form action="/logout" method="post" class="${cls}">${hidden(csrf)}<button class="btn btn-ghost btn-sm" type="submit">${e(t("nav.signOut"))}</button></form>`;
   const brand = `<a class="brand" href="/" aria-label="YourOpenScale"><img src="/favicon.png" width="28" height="28" alt=""><strong class="brand-full">YourOpenScale</strong><strong class="brand-short">YOS</strong></a>`;
   return `<nav class="app-nav" aria-label="${e(t("nav.main"))}"><div class="app-nav-inner">${brand}<div class="nav-links">${link("/", t("nav.dashboard"))}${people}${link("/readings", t("nav.readings"), badge)}${manage}</div>${signOut("nav-signout")}<details class="nav-menu"><summary class="btn btn-ghost btn-icon" aria-label="${e(t("nav.menu"))}">${icon("menu", { size: 20 })}</summary><div class="nav-sheet">${link("/", t("nav.dashboard"))}${sheetPeople}${link("/readings", t("nav.readings"), badge)}<hr>${sheetManage}<hr>${signOut("nav-sheet-signout")}</div></details></div></nav>`;
@@ -161,7 +174,7 @@ export function layout(
     <title>${e(title)} · YourOpenScale</title><link rel="icon" href="/favicon.png" type="image/png">${PWA_HEAD}
     <meta name="csrf-token" content="${e(csrf)}"><script src="/app.js?v=${WEB_APP_VERSION}" defer></script>${assetTags(opts.entries ?? ["app"])}</head><body>
     ${nav}
-    ${flash}<main>${body}</main><footer class="site-footer"><span>YourOpenScale · v${e(WEB_APP_VERSION)}</span><a class="link link-quiet" href="https://github.com/TomAnthony/YourOwnWeigh" target="_blank" rel="noopener noreferrer">${e(t("footer.basedOn"))}</a>${langSwitch(currentLocale(), back)}${themeSwitch(opts.theme ?? null, back)}</footer></body></html>`;
+    ${flash}<main>${body}</main><footer class="site-footer"><a class="link link-quiet site-footer-brand" href="https://github.com/thenebu/YourOpenScale" target="_blank" rel="noopener noreferrer">YourOpenScale · v${e(WEB_APP_VERSION)}</a><a class="link link-quiet" href="https://github.com/TomAnthony/YourOwnWeigh" target="_blank" rel="noopener noreferrer">${e(t("footer.basedOn"))}</a>${langSwitch(currentLocale(), back)}${themeSwitch(opts.theme ?? null, back)}</footer></body></html>`;
 }
 const authShell = (inner: string): string =>
   `<div class="auth-page"><div class="auth-brand"><img src="/favicon.png" width="48" height="48" alt=""><strong>YourOpenScale</strong></div><section class="card auth-card">${inner}</section></div>`;
@@ -175,8 +188,18 @@ export function setupPage(
   return authShell(`<h1 class="auth-title">${e(t("auth.setPassword"))}</h1><p class="auth-lead">${e(t("auth.setPasswordLead"))}</p><form method="post" class="form-stack">${hidden(csrf)}<input type="hidden" name="step" value="password"><label>${e(t("auth.adminPassword"))}<input name="password" type="password" minlength="8" required autocomplete="new-password"></label><label>${e(t("auth.confirmAdminPassword"))}<input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label>
     <label><input type="checkbox" name="separate_sync" value="1" data-toggle="setup-sync-fields"> ${e(t("auth.separateSync"))}</label><div id="setup-sync-fields" class="form-stack" hidden><label>${e(t("auth.syncPassword"))}<input name="sync_password" type="password" minlength="8" autocomplete="new-password"></label><label>${e(t("auth.confirmSyncPassword"))}<input name="sync_confirm" type="password" minlength="8" autocomplete="new-password"></label></div><button>${e(t("auth.createHousehold"))}</button></form>`);
 }
-export function loginPage(csrf: string): string {
-  return authShell(`<h1 class="auth-title">${e(t("auth.signIn"))}</h1><form method="post" class="form-stack">${hidden(csrf)}<label>${e(t("auth.adminPassword"))}<input name="password" type="password" required autocomplete="current-password"></label><button>${e(t("auth.signIn"))}</button></form>`);
+export function loginPage(
+  csrf: string,
+  options: { password?: boolean; oidcProvider?: string } = {},
+): string {
+  const sso = options.oidcProvider
+    ? `<a class="btn btn-primary" href="/login/oidc">${e(t("auth.signInWith", { provider: options.oidcProvider }))}</a>`
+    : "";
+  const password =
+    options.password === false
+      ? ""
+      : `<form method="post" class="form-stack">${hidden(csrf)}<label>${e(t("auth.adminPassword"))}<input name="password" type="password" required autocomplete="current-password"></label><button${sso ? ' class="secondary"' : ""}>${e(t("auth.signIn"))}</button></form>`;
+  return authShell(`<h1 class="auth-title">${e(t("auth.signIn"))}</h1>${sso}${sso && password ? `<p class="hint">${e(t("auth.localLogin"))}</p>` : ""}${password}`);
 }
 
 /** `/path?a=1&b=2`, skipping empty values. Used for the filter and pagination links. */
@@ -339,8 +362,31 @@ export function usersPage(
   },
   fetchMode?: "verified-tls" | "plaintext-http",
   importScaleId?: number,
+  admin = true,
+  /** Present with OIDC: accounts to share with and the current grantees per profile. */
+  sharing?: {
+    accounts: { id: number; name: string; email: string | null }[];
+    grantees: Map<number, { id: number; name: string }[]>;
+  },
 ): string {
-  const actions = `<details class="menu"><summary class="btn btn-secondary">${e(t("users.import"))} ${icon("chevron-down", { size: 16 })}</summary><div class="menu-popover"><a href="/import/withings">${e(t("users.importZip"))}</a><button type="button" class="menu-item" data-open-dialog="import-users-dialog">${e(t("users.importAccount"))}</button></div></details><button type="button" class="btn btn-primary" data-open-dialog="add-user-dialog">${e(t("users.addPerson"))}</button>`;
+  const sharingSection = (u: Row) => {
+    if (!sharing) return "";
+    const grantees = sharing.grantees.get(Number(u.id)) ?? [];
+    const list = grantees.length
+      ? `<ul class="share-list">${grantees.map((g) => `<li><span>${e(g.name)}</span><form action="/users/${e(u.id)}/shares/${e(g.id)}/revoke" method="post" class="inline-form">${hidden(csrf)}<button class="secondary btn-sm">${e(t("share.revoke"))}</button></form></li>`).join("")}</ul>`
+      : `<p class="muted">${e(t("share.none"))}</p>`;
+    const candidates = sharing.accounts.filter((a) => !grantees.some((g) => g.id === a.id));
+    const add = sharing.accounts.length
+      ? candidates.length
+        ? `<form action="/users/${e(u.id)}/shares" method="post" class="form-stack">${hidden(csrf)}<label>${e(t("share.with"))}<select name="account_id" required><option value="">${e(t("share.choose"))}</option>${candidates.map((a) => option(a.id, a.email ? `${a.name} (${a.email})` : a.name, "")).join("")}</select></label><div class="form-actions"><button class="secondary">${e(t("share.add"))}</button></div></form>`
+        : ""
+      : `<p class="hint">${e(t("share.noAccounts"))}</p>`;
+    const transfer = sharing.accounts.length
+      ? `<form action="/users/${e(u.id)}/transfer" method="post" class="form-stack" data-confirm="${e(t("share.transferConfirm"))}">${hidden(csrf)}<label>${e(t("share.transfer"))}<select name="account_id" required><option value="">${e(t("share.choose"))}</option>${sharing.accounts.map((a) => option(a.id, a.email ? `${a.name} (${a.email})` : a.name, "")).join("")}</select></label><div class="form-actions"><button class="danger btn-sm">${e(t("share.transferButton"))}</button></div></form>`
+      : "";
+    return `<section class="form-stack"><h3>${e(t("share.title"))}</h3><p class="hint">${e(t("share.text"))}</p>${list}${add}${transfer}</section>`;
+  };
+  const actions = `<details class="menu"><summary class="btn btn-secondary">${e(t("users.import"))} ${icon("chevron-down", { size: 16 })}</summary><div class="menu-popover"><a href="/import/withings">${e(t("users.importZip"))}</a>${admin ? `<button type="button" class="menu-item" data-open-dialog="import-users-dialog">${e(t("users.importAccount"))}</button>` : ""}</div></details><button type="button" class="btn btn-primary" data-open-dialog="add-user-dialog">${e(t("users.addPerson"))}</button>`;
   return `${pageHeader({ title: t("users.title"), subtitle: t("users.subtitle"), actionsHtml: actions })}
     ${
       preview
@@ -373,7 +419,7 @@ export function usersPage(
         ) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog aria-label="${e(t("common.close"))}">×</button><h2>${e(t("users.edit", { name: String(u.name) }))}</h2>
       <form action="/users/${e(u.id)}" method="post" class="form-stack">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set())}<div class="dialog-actions"><button>${e(t("users.saveUser"))}</button></div></form>
       <div class="dialog-actions"><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="retire"><button class="secondary">${e(t("users.retire"))}</button></form>
-      <form action="/users/${e(u.id)}/delete" method="post" data-confirm="${e(t("users.confirmDelete"))}">${hidden(csrf)}<button class="danger">${e(t("users.delete"))}</button></form></div></dialog>`,
+      <form action="/users/${e(u.id)}/delete" method="post" data-confirm="${e(t("users.confirmDelete"))}">${hidden(csrf)}<button class="danger">${e(t("users.delete"))}</button></form></div>${sharingSection(u)}</dialog>`,
       )
       .join("")}`;
 }

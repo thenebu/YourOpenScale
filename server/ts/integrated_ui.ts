@@ -150,7 +150,22 @@ export function settingsWorkspace(
   separate: boolean,
   theme: "light" | "dark" | null = null,
   tokens: ApiTokenRow[] = [],
+  /** Household-wide sections: the full backup and the shared passwords. */
+  sections: {
+    backup?: boolean;
+    passwords?: boolean;
+    /** Profiles other accounts share with this one. */
+    received?: { id: number; name: string; owner: string }[];
+    /** Offer the export and import of the account's own data (OIDC). */
+    accountExport?: boolean;
+  } = {},
 ): string {
+  const received = sections.received ?? [];
+  const receivedCard = received.length
+    ? `<section class="card"><div class="card-header"><h2 class="card-title">${e(t("share.received"))}</h2></div><p>${e(t("share.receivedText"))}</p><ul class="share-list">${received.map((r) => `<li><a class="link" href="/users/${e(r.id)}/overview">${e(r.name)}</a> <span class="muted">${e(t("share.from", { owner: r.owner }))}</span><form action="/shares/${e(r.id)}/leave" method="post" class="inline-form">${hidden(csrf)}<button class="secondary btn-sm">${e(t("share.leave"))}</button></form></li>`).join("")}</ul></section>`
+    : "";
+  const showBackup = sections.backup !== false;
+  const showPasswords = sections.passwords !== false;
   const units = [["kg", t("set.kg")], ["lb", t("set.lb")], ["st", t("set.st")]]
     .map(([v, l]) => `<option value="${v}"${v === unit ? " selected" : ""}>${e(l)}</option>`)
     .join("");
@@ -177,8 +192,35 @@ export function settingsWorkspace(
       <form action="/theme" method="get" class="form-stack theme-form"><input type="hidden" name="back" value="/settings"><label>${e(t("set.theme"))}<select name="set" data-submit-on-change>${themes}</select></label><div class="form-actions no-js-only"><button class="secondary">${e(t("set.applyTheme"))}</button></div></form>
       <form action="/lang" method="get" class="form-stack lang-form"><input type="hidden" name="back" value="/settings"><label>${e(t("set.language"))}<select name="set" data-submit-on-change>${langs}</select></label><div class="form-actions no-js-only"><button class="secondary">${e(t("set.applyLanguage"))}</button></div></form>
       ${formatForm}</section>
-    <section class="card backup-panel"><div class="card-header"><h2 class="card-title">${e(t("set.backup"))}</h2></div><p>${e(t("set.backupText"))}</p><div class="action-row"><a class="btn btn-secondary" href="/api/backup/export">${e(t("set.exportDb"))}</a><button type="button" class="secondary" data-open-dialog="backup-import-dialog">${e(t("set.importDb"))}</button></div><p class="hint">${e(t("set.exportHint"))}</p></section>
-    <section class="card"><div class="card-header"><h2 class="card-title">${e(t("set.adminPassword"))}</h2></div><p>${e(separate ? t("set.separateText") : t("set.sharedText"))}</p><form action="/settings" method="post" class="form-stack">${hidden(csrf)}<input type="hidden" name="purpose" value="admin_password"><label>${e(t("set.currentAdmin"))}<input name="current" type="password" required autocomplete="current-password"></label><label>${e(t("set.newPassword"))}<input name="new" type="password" minlength="8" required autocomplete="new-password"></label><label>${e(t("set.confirmPassword"))}<input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label><div class="form-actions"><button>${e(t("set.changeAdmin"))}</button></div></form></section>
-    <section class="card"><div class="card-header"><h2 class="card-title">${e(t("set.syncPassword"))}</h2></div><form action="/settings" method="post" class="form-stack">${hidden(csrf)}<input type="hidden" name="purpose" value="sync_password"><label>${e(t("set.currentAdmin"))}<input name="current_admin" type="password" required autocomplete="current-password"></label><label><input type="checkbox" name="separate" value="1" data-toggle="sync-password-fields"${separate ? " checked" : ""}> ${e(t("set.separateSync"))}</label><div id="sync-password-fields" class="form-stack"${separate ? "" : " hidden"}><label>${e(t("set.newSync"))}<input name="new" type="password" minlength="8" autocomplete="new-password"></label><label>${e(t("set.confirmSync"))}<input name="confirm" type="password" minlength="8" autocomplete="new-password"></label></div><div class="form-actions"><button>${e(t("set.saveSync"))}</button></div></form></section>${tokenCard}</div>
-    <dialog id="backup-import-dialog"><button class="dialog-close" data-close-dialog type="button" aria-label="${e(t("common.close"))}">×</button><h2>${e(t("set.importDb"))}</h2><p>${e(t("set.importDialogText"))}</p><form id="backup-import" action="/api/backup/import" method="post" enctype="multipart/form-data" class="form-stack">${hidden(csrf)}<label>${e(t("set.backupFile"))}<input type="file" name="backup" accept=".json" required></label><p class="hint">${e(t("set.importPasswordsHint"))}</p><div class="dialog-actions"><button>${e(t("set.review"))}</button><button type="button" class="secondary" data-close-dialog>${e(t("common.cancel"))}</button></div></form></dialog>`;
+    ${showBackup ? `<section class="card backup-panel"><div class="card-header"><h2 class="card-title">${e(t("set.backup"))}</h2></div><p>${e(t("set.backupText"))}</p><div class="action-row"><a class="btn btn-secondary" href="/api/backup/export">${e(t("set.exportDb"))}</a><button type="button" class="secondary" data-open-dialog="backup-import-dialog">${e(t("set.importDb"))}</button></div><p class="hint">${e(t("set.exportHint"))}</p></section>` : ""}
+    ${showPasswords ? `<section class="card"><div class="card-header"><h2 class="card-title">${e(t("set.adminPassword"))}</h2></div><p>${e(separate ? t("set.separateText") : t("set.sharedText"))}</p><form action="/settings" method="post" class="form-stack">${hidden(csrf)}<input type="hidden" name="purpose" value="admin_password"><label>${e(t("set.currentAdmin"))}<input name="current" type="password" required autocomplete="current-password"></label><label>${e(t("set.newPassword"))}<input name="new" type="password" minlength="8" required autocomplete="new-password"></label><label>${e(t("set.confirmPassword"))}<input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label><div class="form-actions"><button>${e(t("set.changeAdmin"))}</button></div></form></section>
+    <section class="card"><div class="card-header"><h2 class="card-title">${e(t("set.syncPassword"))}</h2></div><form action="/settings" method="post" class="form-stack">${hidden(csrf)}<input type="hidden" name="purpose" value="sync_password"><label>${e(t("set.currentAdmin"))}<input name="current_admin" type="password" required autocomplete="current-password"></label><label><input type="checkbox" name="separate" value="1" data-toggle="sync-password-fields"${separate ? " checked" : ""}> ${e(t("set.separateSync"))}</label><div id="sync-password-fields" class="form-stack"${separate ? "" : " hidden"}><label>${e(t("set.newSync"))}<input name="new" type="password" minlength="8" autocomplete="new-password"></label><label>${e(t("set.confirmSync"))}<input name="confirm" type="password" minlength="8" autocomplete="new-password"></label></div><div class="form-actions"><button>${e(t("set.saveSync"))}</button></div></form></section>` : ""}${tokenCard}${receivedCard}${sections.accountExport ? `<section class="card"><div class="card-header"><h2 class="card-title">${e(t("acct.dataTitle"))}</h2></div><p>${e(t("acct.dataText"))}</p><div class="action-row"><a class="btn btn-secondary" href="/api/account/export">${e(t("acct.export"))}</a></div><form action="/api/account/import" method="post" enctype="multipart/form-data" class="form-stack">${hidden(csrf)}<label>${e(t("acct.importFile"))}<input type="file" name="export" accept=".json" required></label><label><input type="checkbox" name="confirmed" value="1" required> ${e(t("acct.importConfirm"))}</label><div class="form-actions"><button class="secondary">${e(t("acct.import"))}</button></div></form><p class="hint">${e(t("acct.importHint"))}</p></section>` : ""}</div>
+    ${showBackup ? `<dialog id="backup-import-dialog"><button class="dialog-close" data-close-dialog type="button" aria-label="${e(t("common.close"))}">×</button><h2>${e(t("set.importDb"))}</h2><p>${e(t("set.importDialogText"))}</p><form id="backup-import" action="/api/backup/import" method="post" enctype="multipart/form-data" class="form-stack">${hidden(csrf)}<label>${e(t("set.backupFile"))}<input type="file" name="backup" accept=".json" required></label><p class="hint">${e(t("set.importPasswordsHint"))}</p><div class="dialog-actions"><button>${e(t("set.review"))}</button><button type="button" class="secondary" data-close-dialog>${e(t("common.cancel"))}</button></div></form></dialog>` : ""}`;
+}
+
+export type AccountRow = {
+  id: number;
+  display_name: string;
+  email: string | null;
+  is_admin: number;
+  oidc_sub: string | null;
+  last_login_at: number | null;
+  disabled_at: number | null;
+  profiles: number;
+};
+
+/** Admin page: who can sign in. Counts only, never names or values of profiles. */
+export function accountsPage(accounts: AccountRow[], csrf: string, selfId: number): string {
+  const rows = accounts
+    .map((a) => {
+      const self = a.id === selfId;
+      const action = self
+        ? `<span class="muted">${e(t("acc.you"))}</span>`
+        : a.disabled_at
+          ? `<form action="/accounts/${a.id}/enable" method="post">${hidden(csrf)}<button class="secondary btn-sm">${e(t("acc.enable"))}</button></form>`
+          : `<form action="/accounts/${a.id}/disable" method="post" data-confirm="${e(t("acc.confirmDisable"))}">${hidden(csrf)}<button class="danger btn-sm">${e(t("acc.disable"))}</button></form>`;
+      return `<tr><td data-label="${e(t("acc.name"))}">${e(a.oidc_sub ? a.display_name : t("acc.legacy"))}</td><td data-label="${e(t("acc.email"))}">${e(a.email ?? "—")}</td><td data-label="${e(t("acc.role"))}">${e(a.is_admin ? t("acc.admin") : t("acc.member"))}</td><td data-label="${e(t("acc.profiles"))}" class="num">${a.profiles}</td><td data-label="${e(t("acc.lastLogin"))}">${a.last_login_at ? `${e(formatDateTime(a.last_login_at, "UTC"))} UTC` : "—"}</td><td data-label="${e(t("acc.status"))}">${e(a.disabled_at ? t("acc.disabled") : t("acc.active"))}</td><td class="cell-actions">${action}</td></tr>`;
+    })
+    .join("");
+  return `${pageHeader({ title: t("page.accounts"), subtitle: t("acc.subtitle") })}<section class="card"><div class="table-wrap"><table class="table"><thead><tr><th scope="col">${e(t("acc.name"))}</th><th scope="col">${e(t("acc.email"))}</th><th scope="col">${e(t("acc.role"))}</th><th scope="col" class="num">${e(t("acc.profiles"))}</th><th scope="col">${e(t("acc.lastLogin"))}</th><th scope="col">${e(t("acc.status"))}</th><th scope="col"><span class="visually-hidden">${e(t("readings.actions"))}</span></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }

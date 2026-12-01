@@ -23,6 +23,8 @@ Three things matter here, in this order:
 - A dashboard with one card per person, and a detailed overview for each: smoothed trend weight, rate over the last weeks, BMI, body composition where the scale measures it, weekly rhythm, records, and a data-quality check that flags implausible readings.
 - Goals with a start date and start weight, progress since the start, and a [projection](#goal-projection) of when you will get there.
 - Several people on one scale, readings assigned to the right person.
+- Single sign-on with Authentik or any OpenID Connect provider ([guide](docs/oidc-authentik.md)). Each account sees only its own profiles; owners can share a profile read-only or hand it over. Admin is a device and firmware role without access to other accounts' measurements.
+- Read-only app API (`/api/v1`, Bearer tokens, OpenAPI docs at `/api/v1/docs`).
 - English and German interface, selectable date and time formats, light and dark theme.
 - Installable as an app on desktop and phone (HTTPS required). Offline you only get a placeholder page; readings and pages are never cached by the service worker.
 - Import of Withings data exports, CSV export, database backup and restore.
@@ -65,7 +67,7 @@ The WS‑30 and WS‑50 only sync over plain HTTP. Look for the model number und
 - Locally for a first try: `npm ci && npm run setup:local -- --scale-host YOUR_LAN_IP`, then see [`server/README.md`](server/README.md). The scale only connects to ports 80 and 443, so a local run needs a small forwarder such as Caddy.
 - Cloudflare Workers + D1: `npm ci && npx wrangler login && npm run setup:cloudflare -- --name SHORT-NAME --deploy`. Choose a short name, the full hostname must fit the scale's limit (see below). This path is inherited from upstream and is the least exercised in this fork.
 
-Open the printed URL, enter the bootstrap token and set an admin password.
+Open the printed URL, enter the bootstrap token and set an admin password. For sign-in through Authentik or another OpenID Connect provider, set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` (see [`docs/oidc-authentik.md`](docs/oidc-authentik.md)).
 
 **2. Start the bridge** on a computer near the scale:
 

@@ -6,6 +6,7 @@ import {
   observedMetrics,
   storedMeasures,
 } from "./metrics.ts";
+import { loadPrincipal, visibleProfilesSql, type Principal } from "./access.ts";
 
 type Db = D1Database;
 type Limiter = (failed?: boolean) => Promise<boolean>;
@@ -28,18 +29,22 @@ export async function sha256Hex(value: string): Promise<string> {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Returns true for a valid, unrevoked token and records its last use. */
-async function bearerAuthorized(db: Db, request: Request, limited: Limiter): Promise<Response | null> {
+/**
+ * The account of a valid, unrevoked token (recording its last use), or the
+ * error response. A token reads what its account may read, nothing more.
+ */
+async function bearerAuthorized(db: Db, request: Request, limited: Limiter): Promise<Principal | Response> {
   if (await limited()) return fail("too many failed attempts", 429);
   const header = request.headers.get("Authorization") ?? "";
   const token = /^Bearer\s+(\S+)$/i.exec(header)?.[1];
   const row = token
     ? await db
-        .prepare("SELECT id FROM api_tokens WHERE token_hash=? AND revoked_at IS NULL")
+        .prepare("SELECT id,account_id FROM api_tokens WHERE token_hash=? AND revoked_at IS NULL")
         .bind(await sha256Hex(token))
-        .first<{ id: number }>()
+        .first<{ id: number; account_id: number | null }>()
     : null;
-  if (!row) {
+  const principal = row ? await loadPrincipal(db, row.account_id) : null;
+  if (!row || !principal) {
     await limited(true);
     return reply({ error: "valid API token required" }, 401, { "WWW-Authenticate": 'Bearer realm="YOS"' });
   }
@@ -48,7 +53,7 @@ async function bearerAuthorized(db: Db, request: Request, limited: Limiter): Pro
     .prepare("UPDATE api_tokens SET last_used_at=? WHERE id=?")
     .bind(Math.floor(Date.now() / 1000), row.id)
     .run();
-  return null;
+  return principal;
 }
 
 type Profile = {
@@ -60,17 +65,19 @@ const profileOut = (u: Profile) => ({
   sex: u.sex, birth_date: u.birth_date, active: u.active === 1,
 });
 
-async function resolveProfile(db: Db, ref: string): Promise<Profile | Response> {
+/** Ids and short names resolve only among the profiles the token's account may read. */
+async function resolveProfile(db: Db, principal: Principal, ref: string): Promise<Profile | Response> {
+  const visible = visibleProfilesSql(principal);
   if (/^\d+$/.test(ref)) {
     const id = Number(ref);
     const user = Number.isSafeInteger(id)
-      ? await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first<Profile>()
+      ? await db.prepare(`SELECT * FROM users WHERE id=? AND id IN ${visible}`).bind(id).first<Profile>()
       : null;
     return user ?? fail("Unknown profile", 404);
   }
   const matches = (
     await db
-      .prepare("SELECT * FROM users WHERE UPPER(short_name)=? AND active=1 ORDER BY id LIMIT 2")
+      .prepare(`SELECT * FROM users WHERE UPPER(short_name)=? AND active=1 AND id IN ${visible} ORDER BY id LIMIT 2`)
       .bind(ref.toUpperCase())
       .all<Profile>()
   ).results;
@@ -194,16 +201,18 @@ export async function handleApiV1(db: Db, request: Request, url: URL, limited: L
           "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       },
     });
-  const denied = await bearerAuthorized(db, request, limited);
-  if (denied) return denied;
+  const principal = await bearerAuthorized(db, request, limited);
+  if (principal instanceof Response) return principal;
   const path = url.pathname;
   if (path === "/api/v1/profiles") {
-    const users = (await db.prepare("SELECT * FROM users ORDER BY id").all<Profile>()).results;
+    const users = (
+      await db.prepare(`SELECT * FROM users WHERE id IN ${visibleProfilesSql(principal)} ORDER BY id`).all<Profile>()
+    ).results;
     return reply({ profiles: users.map(profileOut) });
   }
   const match = /^\/api\/v1\/profiles\/(\d+|[A-Za-z]{3})\/(measurements\/latest|measurements|metrics)$/.exec(path);
   if (!match) return fail("Not found", 404);
-  const profile = await resolveProfile(db, match[1]);
+  const profile = await resolveProfile(db, principal, match[1]);
   if (profile instanceof Response) return profile;
   if (match[2] === "measurements") return measurements(db, profile, url);
   if (match[2] === "measurements/latest") return latest(db, profile);

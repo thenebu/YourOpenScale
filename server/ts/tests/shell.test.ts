@@ -32,6 +32,7 @@ test("layout: branding and footer", () => {
   assert.match(h, /<title>T · YourOpenScale<\/title>/);
   assert.match(h, /YourOpenScale · v\d+\.\d+\.\d+/);
   assert.match(h, />Based on YourOwnWeigh</);
+  assert.match(h, /href="https:\/\/github\.com\/thenebu\/YourOpenScale"[^>]*>YourOpenScale · v/);
   assert.doesNotMatch(h, /Web App v/);
 });
 

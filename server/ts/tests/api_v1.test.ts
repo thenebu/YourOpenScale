@@ -27,7 +27,7 @@ async function harness() {
   let csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(await (await send("/setup")).text())![1];
   await send("/setup", { form: { password: "test-password", confirm: "test-password", _csrf: csrf } });
   csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(await (await send("/")).text())![1];
-  await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(5,'Alex','ALX',180,40,0,80,1700000000)").run();
+  await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(5,'Alex','ALX',180,40,0,80,1700000000,1)").run();
   await db.prepare("INSERT INTO scales(id,label,model,mac,secret,time_zone) VALUES(1,'Bath','WBS03','020000000003','0123456789abcdef','Europe/Berlin')").run();
   // Three weight groups plus one heart-rate-only group at the same time as the newest weight.
   const t0 = 1_760_000_000;
