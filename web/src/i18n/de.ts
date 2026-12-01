@@ -5,6 +5,8 @@ export const de: Record<WebKey, string> = {
   "chart.ariaLabel": "Diagramm „{label}“. Mit den Pfeiltasten wechselst du zwischen den Werten.",
   "chart.ariaLabelPlain": "{label}. Mit den Pfeiltasten wechselst du zwischen den Werten.",
   "chart.resetZoom": "Zoom zurücksetzen",
+  "chart.expand": "Diagramm vergrößern",
+  "chart.collapse": "Vergrößerung schließen",
   "chart.goal": "Ziel {value}",
   "chart.trend": "Trend",
   "chart.deltaPrevious": "Δ zum Vorwert",
