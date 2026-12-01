@@ -583,20 +583,37 @@ function recordsSection(a: UserAnalysis, ctx: OverviewCtx): string {
   const value = (r: RecordItem): string => {
     if (r.value === null) return "–";
     switch (r.id) {
-      case "lowest": case "highest": case "low12m": return formatMass(r.value, unit, { decimals: 1 });
+      case "lowest": case "highest": case "low12m": case "high12m": return formatMass(r.value, unit, { decimals: 1 });
       case "drop7": return formatDelta(-Math.round(r.value * 10) / 10, 1, unit);
       case "gain7": return formatDelta(Math.round(r.value * 10) / 10, 1, unit);
       case "longestStreak": return days(r.value);
       default: return formatDelta(Math.round(r.value * 10) / 10, 1, unit);
     }
   };
-  const items = a.records.map((r) => {
-    const when = r.t !== null && r.value !== null
-      ? `<a href="${e(recordHref(base, ctx.query, r.t))}" title="${e(t("ov.recordTitle"))}">${e(r.detail)}</a>`
-      : `<span class="muted">${e(r.detail)}</span>`;
-    return `<div class="record"><dt>${e(r.label)}</dt><dd><data class="record-value" value="${e(r.value ?? "")}">${e(value(r))}</data><span class="record-when">${when}</span></dd></div>`;
-  });
-  return section("records", t("ov.sec.records"), `<div class="card"><dl class="records-list">${items.join("")}</dl></div>`);
+  const whenOf = (r: RecordItem): string => r.t !== null && r.value !== null
+    ? `<a href="${e(recordHref(base, ctx.query, r.t))}" title="${e(t("ov.recordTitle"))}">${e(r.detail)}</a>`
+    : `<span class="muted">${e(r.detail)}</span>`;
+  const byId = new Map(a.records.map((r) => [r.id, r]));
+  const extremeIds = new Set<RecordItem["id"]>(["low12m", "high12m", "lowest", "highest"]);
+  const extreme = (kind: "low" | "high", recent: RecordItem | undefined, ever: RecordItem | undefined): string => {
+    const arrow = kind === "low" ? "M8 13 3 7h3V3h4v4h3z" : "M8 3l5 6h-3v4H6V9H3z";
+    const main = recent
+      ? `<data class="extreme-value" value="${e(recent.value ?? "")}">${e(value(recent))}</data><span class="extreme-when">${whenOf(recent)}</span>`
+      : "";
+    const sub = ever && ever.value !== null
+      ? `<p class="extreme-ever">${e(t("ov.recAllTime"))}: <data value="${e(ever.value)}">${e(value(ever))}</data> · ${whenOf(ever)}</p>`
+      : "";
+    return `<div class="extreme extreme-${kind}"><p class="extreme-head"><span class="extreme-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><path d="${arrow}" fill="currentColor"/></svg></span>${e(t(kind === "low" ? "ov.recLow" : "ov.recHigh"))}</p>${main}${sub}</div>`;
+  };
+  const lo12 = byId.get("low12m");
+  const hi12 = byId.get("high12m");
+  const spread = lo12?.value != null && hi12?.value != null
+    ? `<p class="extremes-spread">${e(t("ov.recSpread", { value: formatMass(hi12.value - lo12.value, unit, { decimals: 1 }) }))}</p>`
+    : "";
+  const extremes = `<div class="card records-extremes"><p class="extremes-title">${e(t("ov.rec12m"))}</p><div class="extremes-pair">${extreme("low", lo12, byId.get("lowest"))}${extreme("high", hi12, byId.get("highest"))}</div>${spread}</div>`;
+  const items = a.records.filter((r) => !extremeIds.has(r.id)).map((r) =>
+    `<div class="record"><dt>${e(r.label)}</dt><dd><data class="record-value" value="${e(r.value ?? "")}">${e(value(r))}</data><span class="record-when">${whenOf(r)}</span></dd></div>`);
+  return section("records", t("ov.sec.records"), `${extremes}<div class="card"><dl class="records-list">${items.join("")}</dl></div>`);
 }
 
 function qualitySection(a: UserAnalysis): string {

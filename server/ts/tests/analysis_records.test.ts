@@ -21,10 +21,10 @@ const build = (opts: Parameters<typeof synth>[0]) => {
 test("lowest, highest and since-start on a steady decline", () => {
   const { daily, trend, st, now } = build({ days: 120, base: 90, slopePerWeek: -0.7 });
   const items = records(daily, trend, st, now);
-  assert.equal(items.length, 8);
+  assert.equal(items.length, 9);
   assert.equal(get(items, "highest").value, daily[0].v);
   assert.equal(get(items, "lowest").value, daily[daily.length - 1].v);
-  assert.equal(get(items, "lowest").t, daily[daily.length - 1].t);
+  assert.equal(get(items, "lowest").t, dayNoonUtc(daily[daily.length - 1].day));
   assert.ok(get(items, "sinceStart").value! < -9);
   assert.equal(get(items, "gain7").value, null);
   const drop = get(items, "drop7").value!;
@@ -34,8 +34,8 @@ test("lowest, highest and since-start on a steady decline", () => {
 
 test("low12m looks only at the last 365 days", () => {
   const { daily, trend, st } = build({ days: 600, base: 80, slopePerWeek: 0 });
-  daily[10].v = 70; // old low
-  daily[500].v = 76; // recent low
+  daily[10].v = daily[10].min = 70; // old low
+  daily[500].v = daily[500].min = 76; // recent low
   const now = daily[daily.length - 1].t;
   const items = records(daily, trend, st, now);
   assert.equal(get(items, "lowest").value, 70);
@@ -77,10 +77,31 @@ test("records ignore any display range: they use every point passed in", () => {
 
 test("empty input yields null values, not NaN", () => {
   const items = records([], [], { current: 0, longest: null }, 0);
-  assert.equal(items.length, 8);
+  assert.equal(items.length, 9);
   for (const i of items) {
     assert.equal(i.value, null);
     assert.equal(i.t, null);
     assert.ok(!/NaN|undefined/.test(i.detail));
   }
+});
+
+test("extremes use every reading of a day, not just the first one", () => {
+  const day = (d: string, h: number) => Date.UTC(2026, 10, Number(d), h) / 1000;
+  const rs = [
+    { id: 1, t: day("27", 6), zone: "UTC", values: { 1: 90.34 } },
+    { id: 2, t: day("28", 7), zone: "UTC", values: { 1: 90.49 } },
+    { id: 3, t: day("28", 14), zone: "UTC", values: { 1: 89.41 } },
+    { id: 4, t: day("29", 7), zone: "UTC", values: { 1: 90.82 } },
+    { id: 5, t: day("29", 16), zone: "UTC", values: { 1: 91.47 } },
+  ] as unknown as Parameters<typeof dailySeries>[0];
+  const morning = dailySeries(rs, 1, { morningOnly: true });
+  const all = dailySeries(rs, 1, { morningOnly: false });
+  const trend = ewmaTrend(morning, specFor(1)!);
+  const st = streaks(all.map((d) => d.day), "2026-11-29");
+  const items = records(morning, trend, st, day("30", 8), all);
+  assert.equal(get(items, "low12m").value, 89.41);
+  assert.equal(get(items, "lowest").value, 89.41);
+  assert.equal(get(items, "lowest").t, dayNoonUtc("2026-11-28"));
+  assert.equal(get(items, "high12m").value, 91.47);
+  assert.equal(get(items, "highest").value, 91.47);
 });

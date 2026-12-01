@@ -6,6 +6,14 @@ All notable changes to YourOpenScale are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Records: the 12-month low and high sit side by side (green down arrow, red up arrow) with the all-time values and the 12-month range below; new `high12m` record.
+- The footer version links to the YourOpenScale repository; GitHub links stay visible in the installed app.
+
+### Fixed
+- Lowest/highest records use every reading of a day and ignore the morning-only filter, so a lighter afternoon weigh-in is no longer missed.
+- The synthetic dev server assigns its profiles to the admin account, so they are visible again.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

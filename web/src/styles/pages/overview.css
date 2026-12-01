@@ -237,6 +237,36 @@
 .quality-details > summary { cursor: pointer; font-weight: 600; width: fit-content; }
 .quality-list { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
 
+/* Records: 12-month low/high side by side */
+#records .card + .card { margin-top: var(--space-4); }
+.records-extremes { display: grid; gap: var(--space-3); }
+.extremes-title { margin: 0; font-weight: 600; }
+.extremes-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.extreme {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid var(--color-border);
+  min-width: 0;
+}
+.extreme-low { background: var(--color-good-bg); }
+.extreme-high { background: var(--color-bad-bg); }
+.extreme p { margin: 0; }
+.extreme-head { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-text-muted); }
+.extreme-arrow { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; }
+.extreme-low .extreme-arrow { background: var(--color-good); }
+.extreme-high .extreme-arrow { background: var(--color-bad); }
+:root[data-theme="dark"] .extreme-arrow { color: var(--color-bg, #111); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .extreme-arrow { color: var(--color-bg, #111); } }
+.extreme-value { font-size: var(--text-display-sm, 1.75rem); line-height: 1.15; font-weight: 600; font-variant-numeric: tabular-nums; }
+.extreme-low .extreme-value { color: var(--color-good); }
+.extreme-high .extreme-value { color: var(--color-bad); }
+.extreme-when, .extreme-ever { font-size: var(--text-sm); }
+.extreme-ever { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.extremes-spread { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+
 /* Records: 2-column definition grid */
 .records-list {
   display: grid;

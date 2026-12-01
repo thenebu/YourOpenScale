@@ -53,7 +53,7 @@ const isoDay = (daysAgo: number) => new Date((now - daysAgo * 86400) * 1000).toI
 await d.prepare("INSERT INTO scales(label,model,mac,secret,time_zone) VALUES('Bathroom','WBS13','00:24:e4:00:00:01','x','Europe/Berlin')").run();
 await d
   .prepare(
-    "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(1,'Alex','ALX',180,40,0,82,1),(2,'Sam','SAM',165,35,1,64,1),(3,'Kim','KIM',170,30,1,60,1)",
+    "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(1,'Alex','ALX',180,40,0,82,1,1),(2,'Sam','SAM',165,35,1,64,1,1),(3,'Kim','KIM',170,30,1,60,1,1)",
   )
   .run();
 const ins = d.prepare(
