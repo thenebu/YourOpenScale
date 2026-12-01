@@ -7,7 +7,7 @@ All notable changes to YourOpenScale are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
-- Records: the 12-month low and high sit side by side (green down arrow, red up arrow) with the all-time values and the 12-month range below; new `high12m` record.
+- Records are compact tiles: 12-month and all-time low/high side by side, then the other records in the same style; green with a down arrow for lower weight, red with an up arrow for higher. New `high12m` record.
 - The footer version links to the YourOpenScale repository; GitHub links stay visible in the installed app.
 
 ### Fixed

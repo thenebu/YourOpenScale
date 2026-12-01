@@ -237,59 +237,40 @@
 .quality-details > summary { cursor: pointer; font-weight: 600; width: fit-content; }
 .quality-list { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
 
-/* Records: 12-month low/high side by side */
-#records .card + .card { margin-top: var(--space-4); }
-.records-extremes { display: grid; gap: var(--space-3); }
-.extremes-title { margin: 0; font-weight: 600; }
-.extremes-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
-.extreme {
+/* Records: compact tiles, green = lower, red = higher */
+.records-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rec {
   display: grid;
   align-content: start;
-  gap: var(--space-1);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md, 10px);
-  border: 1px solid var(--color-border);
+  gap: 2px;
   min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface, transparent);
 }
-.extreme-low { background: var(--color-good-bg); }
-.extreme-high { background: var(--color-bad-bg); }
-.extreme p { margin: 0; }
-.extreme-head { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-text-muted); }
-.extreme-arrow { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; }
-.extreme-low .extreme-arrow { background: var(--color-good); }
-.extreme-high .extreme-arrow { background: var(--color-bad); }
-:root[data-theme="dark"] .extreme-arrow { color: var(--color-bg, #111); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .extreme-arrow { color: var(--color-bg, #111); } }
-.extreme-value { font-size: var(--text-display-sm, 1.75rem); line-height: 1.15; font-weight: 600; font-variant-numeric: tabular-nums; }
-.extreme-low .extreme-value { color: var(--color-good); }
-.extreme-high .extreme-value { color: var(--color-bad); }
-.extreme-when, .extreme-ever { font-size: var(--text-sm); }
-.extreme-ever { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
-.extremes-spread { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
-
-/* Records: 2-column definition grid */
-.records-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0 var(--space-8);
-  margin: 0;
-}
-@media (min-width: 768px) {
-  .records-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-.record {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--color-border);
-}
-.record dt { color: var(--color-text-muted); font-size: var(--text-sm); }
-.record dd { margin: 0; display: grid; justify-items: end; text-align: end; }
-.record-value { font-weight: 600; font-variant-numeric: tabular-nums; }
-.record-when { font-size: var(--text-sm); }
-.record-when .muted { color: var(--color-text-subtle); }
+.rec-good { background: var(--color-good-bg); }
+.rec-bad { background: var(--color-bad-bg); }
+.rec-head { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; line-height: 1.3; color: var(--color-text-muted); }
+.rec-label { min-width: 0; overflow-wrap: anywhere; }
+.rec-icon { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; background: var(--color-text-subtle); }
+.rec-good .rec-icon { background: var(--color-good); }
+.rec-bad .rec-icon { background: var(--color-bad); }
+:root[data-theme="dark"] .rec-icon { color: var(--color-bg); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rec-icon { color: var(--color-bg); } }
+.rec-value { font-size: var(--text-md, 1rem); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rec-good .rec-value { color: var(--color-good); }
+.rec-bad .rec-value { color: var(--color-bad); }
+.rec-when { font-size: 12px; color: var(--color-text-muted); }
+.rec-when .muted { color: var(--color-text-subtle); }
+@media (max-width: 480px) { .records-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Small multiples */
 .metric-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0; }
