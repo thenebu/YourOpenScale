@@ -79,6 +79,12 @@ await d
   .prepare("INSERT INTO settings(key,value) VALUES('goal:1',?)")
   .bind(JSON.stringify({ kg: 78, date: isoDay(-120), startKg: 88, startAt: now - 899 * 86400 }))
   .run();
+// Battery: a change 120 days ago, then a slow drain to today's 64 %; readings carry the level of their day.
+for (let day = 120; day >= 0; day -= 2) {
+  const level = Math.round(100 - (120 - day) * 0.3);
+  await d.prepare("INSERT OR IGNORE INTO battery_log(scale_id,at,level) VALUES(1,?,?)").bind(now - day * 86400, level).run();
+  await d.prepare("UPDATE readings SET battery_level=? WHERE meastime BETWEEN ? AND ?").bind(level, now - (day + 2) * 86400, now - day * 86400).run();
+}
 
 const wss = new WebSocketServer({ noServer: true });
 const server = createServer(async (req, res) => {

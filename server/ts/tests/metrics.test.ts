@@ -90,7 +90,7 @@ async function harness(model = "WBS13") {
       }),
       env,
     );
-  const open = async () => {
+  const open = async (extra: Record<string, string> = {}) => {
     const challenge = (await (
       await post("/once", { action: "get" })
     ).json()) as any;
@@ -102,6 +102,7 @@ async function harness(model = "WBS13") {
         .update(`${MAC}:${SECRET}:${challenge.body.once}`)
         .digest("hex"),
       currentfw: "100",
+      ...extra,
     });
   };
   const device = {
@@ -896,6 +897,28 @@ test("weight-only retries retain the legacy digest; metadata cannot overwrite gr
       send([{ ...group, meastime: group.meastime + 20 }]),
       /disk failure/,
     );
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("readings carry the battery level of the session that uploaded them, and every report is logged", async () => {
+  const h = await harness();
+  try {
+    const store = async (sessionid: string, meastime: number) =>
+      h.post("/measure", {
+        sessionid, action: "batchstore", macaddress: MAC, userid: "17", devtype: "1", category: "1", attribstatus: "0",
+        measuregrps: JSON.stringify({ measuregrps: [{ meastime, measures: [{ type: 1, value: 80000 + meastime % 100, unit: -3 }] }] }),
+      });
+    const t = Math.floor(Date.now() / 1000) - 600;
+    const first = (await (await h.open({ batterylvl: "87" })).json()) as any;
+    assert.equal((await store(first.body.sessionid, t)).status, 200);
+    const plain = (await (await h.open()).json()) as any; // no level reported: keep the last one
+    assert.equal((await store(plain.body.sessionid, t + 1)).status, 200);
+    const levels = await h.db.prepare("SELECT meastime,battery_level FROM readings ORDER BY meastime").all<any>();
+    assert.deepEqual(levels.results.map((r: any) => r.battery_level), [87, 87]);
+    const log = await h.db.prepare("SELECT level FROM battery_log WHERE scale_id=?").bind(h.scaleId).all<any>();
+    assert.deepEqual(log.results.map((r: any) => r.level), [87]);
   } finally {
     h.cleanup();
   }
