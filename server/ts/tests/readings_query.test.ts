@@ -33,7 +33,7 @@ test("loadReadings: segments skipped, weight fallback, clock choice, null zone, 
   const { db, done } = setup();
   try {
     await db.prepare("INSERT INTO scales(id,label,model,mac,secret,time_zone) VALUES(1,'A','WBS03','001122334401','s','Europe/Berlin'),(2,'B','WBS03','001122334402','s',NULL)").run();
-    await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(1,'Zed','ZED',180,40,0,80,1),(2,'Amy','AMY',170,30,1,60,1)").run();
+    await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(1,'Zed','ZED',180,40,0,80,1,1),(2,'Amy','AMY',170,30,1,60,1,1)").run();
     const wm = [{ type: 1, value: 81234, unit: -3 }];
     await insert(db, { id: 1, scale: 1, user: 1, meastime: 1700000000, w: [81234, -3], measures: wm });
     // Weight only in the legacy columns (no type-1 measure) falls back.
@@ -90,14 +90,15 @@ test("goal round trip, unassigned count and active users", async () => {
     await saveGoal(db, 1, null);
     assert.equal(await loadGoal(db, 1), null);
 
+    const legacy = { accountId: 1, isAdmin: true };
     await db.prepare("INSERT INTO scales(id,label,model,mac,secret) VALUES(1,'A','WBS03','001122334401','s')").run();
-    await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,active,created_at) VALUES(1,'Zed','ZED',180,40,0,80,1,1),(2,'Amy','AMY',170,30,1,60,1,1),(3,'Old','OLD',170,30,1,60,0,1)").run();
-    assert.deepEqual(await activeUsers(db), [{ id: 2, name: "Amy" }, { id: 1, name: "Zed" }]);
-    assert.equal(await countUnassigned(db), 0);
+    await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,active,created_at,account_id) VALUES(1,'Zed','ZED',180,40,0,80,1,1,1),(2,'Amy','AMY',170,30,1,60,1,1,1),(3,'Old','OLD',170,30,1,60,0,1,1)").run();
+    assert.deepEqual(await activeUsers(db, legacy), [{ id: 2, name: "Amy" }, { id: 1, name: "Zed" }]);
+    assert.equal(await countUnassigned(db, legacy), 0);
     await insert(db, { id: 1, scale: 1, user: null, meastime: 1700000000, w: [70000, -3], measures: [{ type: 1, value: 70000, unit: -3 }] });
     await insert(db, { id: 2, scale: 1, user: null, meastime: 1700000100, w: [70100, -3], measures: [{ type: 1, value: 70100, unit: -3 }] });
     await insert(db, { id: 3, scale: 1, user: 1, meastime: 1700000200, w: [70200, -3], measures: [{ type: 1, value: 70200, unit: -3 }] });
-    assert.equal(await countUnassigned(db), 2);
+    assert.equal(await countUnassigned(db, legacy), 2);
   } finally {
     done();
   }

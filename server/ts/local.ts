@@ -17,6 +17,7 @@ import { LocalSqlite } from "./sqlite.ts";
 import { assetPath } from "./assets.ts";
 import { isPwaPath, pwaResponse } from "./pwa.ts";
 import { allowedBodyLimit, handleApp, requestTooLarge, type AppEnv } from "./app.ts";
+import { oidcConfigFromEnv } from "./oidc.ts";
 import { captureWithings, firmwareOffer } from "./withings_capture.ts";
 import { NodeBridge } from "./bridge_node.ts";
 import { forwardedScheme, isTrustedProxyPeer } from "./proxy.ts";
@@ -288,6 +289,7 @@ export async function startLocal() {
     DB: store.asD1(),
     ALLOW_HTTP_SCALE: true,
     YOW_BOOTSTRAP_TOKEN: bootstrap,
+    oidc: oidcConfigFromEnv(config),
     ASSETS: assets(),
     captureWithings,
     lookupFirmwareOffer: firmwareOffer,

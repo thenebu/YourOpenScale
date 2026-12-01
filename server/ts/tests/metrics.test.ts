@@ -79,7 +79,7 @@ async function harness(model = "WBS13") {
   )![1];
   await db
     .prepare(
-      "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(17,'Alex','ALX',180,40,0,80,1700000000),(18,'Sam','SAM',170,35,1,70,1700000000)",
+      "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(17,'Alex','ALX',180,40,0,80,1700000000,1),(18,'Sam','SAM',170,35,1,70,1700000000,1)",
     )
     .run();
   const post = (path: string, fields: Record<string, string>) =>

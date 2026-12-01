@@ -12,6 +12,7 @@ import { t } from "../i18n/index.ts";
 import { loadGoal, loadReadings, saveGoal } from "../data/readings_query.ts";
 import { dashboardView } from "../views/dashboard.ts";
 import { overviewView } from "../views/overview.ts";
+import { accountUnit, findProfile, visibleProfiles, type Principal } from "../access.ts";
 import type { ForkCtx } from "./index.ts";
 import { equal } from "./util.ts";
 
@@ -65,14 +66,20 @@ async function userZone(db: D1Database, readings: Reading[]): Promise<string | n
   return scale?.time_zone ?? null;
 }
 
-async function displayUnit(db: D1Database): Promise<Unit> {
-  const row = await db.prepare("SELECT value FROM settings WHERE key='display_weight_unit'").first<{ value: string }>();
-  return row?.value === "lb" || row?.value === "st" ? row.value : "kg";
+/** Only called after the sign-in check, so the principal is present. */
+function principalOf(ctx: ForkCtx): Principal {
+  if (!ctx.principal) throw new Error("Signed-in route without principal");
+  return ctx.principal;
 }
 
-async function findUser(db: D1Database, id: number): Promise<UserRow | null> {
-  return (await db.prepare("SELECT * FROM users WHERE id=?").bind(id).first<UserRow>()) ?? null;
-}
+const displayUnit = (ctx: ForkCtx): Promise<Unit> => accountUnit(ctx.db, principalOf(ctx));
+
+/** Readable profiles for the pages; "write" for changes. Foreign ids look missing. */
+const findUser = (ctx: ForkCtx, id: number, mode: "read" | "write" = "read") =>
+  findProfile<UserRow>(ctx.db, principalOf(ctx), id, mode);
+
+const dashboardUsers = (ctx: ForkCtx) =>
+  visibleProfiles<UserRow>(ctx.db, principalOf(ctx), { columns: "*", order: "id" });
 
 /** Range, morning and compare params of the overview, the JSON API and the CSV export (02 §3). */
 function parseRange(query: URLSearchParams, readings: Reading[], now: number) {
@@ -97,7 +104,7 @@ async function analysisFor(ctx: ForkCtx, user: UserRow) {
   const [readings, goal, unit] = await Promise.all([
     loadReadings(ctx.db, user.id, 0),
     loadGoal(ctx.db, user.id),
-    displayUnit(ctx.db),
+    displayUnit(ctx),
   ]);
   const range = parseRange(ctx.url.searchParams, readings, now);
   const analysis = buildUserAnalysis({ user: userInfo(user, now), readings, unit, range, goal, now });
@@ -111,8 +118,8 @@ function unauthenticated(ctx: ForkCtx, api: boolean): Response {
 
 async function dashboard(ctx: ForkCtx): Promise<Response> {
   const now = Math.floor(Date.now() / 1000);
-  const users = (await ctx.db.prepare("SELECT * FROM users WHERE active=1 ORDER BY id").all<UserRow>()).results;
-  const unit = await displayUnit(ctx.db);
+  const users = await dashboardUsers(ctx);
+  const unit = await displayUnit(ctx);
   const summaries = [];
   let zone: string | null = null;
   let lastWeighIn: number | null = null;
@@ -135,7 +142,7 @@ async function dashboard(ctx: ForkCtx): Promise<Response> {
 }
 
 async function overview(ctx: ForkCtx, id: number): Promise<Response> {
-  const user = await findUser(ctx.db, id);
+  const user = await findUser(ctx, id);
   if (!user) return new Response("Not Found", { status: 404 });
   const switchTo = ctx.url.searchParams.get("user");
   if (switchTo !== null) {
@@ -154,7 +161,7 @@ async function overview(ctx: ForkCtx, id: number): Promise<Response> {
   const goal = analysis.goal;
   const startDay = goal ? localTime(goal.startAt, zone).day : localTime(Math.floor(Date.now() / 1000), zone).day;
   const goalStart = { day: startDay, zone, autoKg: deriveStart(readings, startDay, zone, user.reference_weight_kg) };
-  const users = (await ctx.db.prepare("SELECT id,name FROM users WHERE active=1 ORDER BY name,id").all<{ id: number; name: string }>()).results;
+  const users = await visibleProfiles(ctx.db, principalOf(ctx));
   // "<" is escaped as a JSON unicode escape so the payload can never close or confuse the script element.
   const wireJson = JSON.stringify(serializeAnalysis(analysis)).replaceAll("<", "\\u003c");
   const body = overviewView(analysis, { users, query: ctx.url.searchParams, csrf: ctx.csrf, wireJson, zone, goalStart });
@@ -162,7 +169,7 @@ async function overview(ctx: ForkCtx, id: number): Promise<Response> {
 }
 
 async function exportCsv(ctx: ForkCtx, id: number): Promise<Response> {
-  const user = await findUser(ctx.db, id);
+  const user = await findUser(ctx, id);
   if (!user) return new Response("Not Found", { status: 404 });
   const { analysis, readings, unit } = await analysisFor(ctx, user);
   const q = ctx.url.searchParams;
@@ -192,7 +199,8 @@ async function saveGoalForm(ctx: ForkCtx, id: number): Promise<Response> {
   const form = await ctx.request.formData();
   const token = form.get("_csrf");
   if (typeof token !== "string" || !equal(token, ctx.csrf)) return new Response("Invalid CSRF token", { status: 403 });
-  const user = await findUser(ctx.db, id);
+  // Goals change the profile: owners only.
+  const user = await findUser(ctx, id, "write");
   if (!user) return new Response("Not Found", { status: 404 });
   const back = `/users/${id}/overview`;
   const fail = (message: string) => ctx.go(`${back}#progress`, message);
@@ -200,7 +208,7 @@ async function saveGoalForm(ctx: ForkCtx, id: number): Promise<Response> {
     const v = form.get(key);
     return typeof v === "string" ? v.trim() : "";
   };
-  const unit = await displayUnit(ctx.db);
+  const unit = await displayUnit(ctx);
   const weight = text("goal_weight").replace(",", ".");
   if (!weight) {
     await saveGoal(ctx.db, id, null);
@@ -271,8 +279,8 @@ export async function handleAnalyticsRoute(ctx: ForkCtx): Promise<Response | nul
   if (path === "/") return dashboard(ctx);
   if (path === "/api/ui/dashboard") {
     const now = Math.floor(Date.now() / 1000);
-    const users = (await ctx.db.prepare("SELECT * FROM users WHERE active=1 ORDER BY id").all<UserRow>()).results;
-    const unit = await displayUnit(ctx.db);
+    const users = await dashboardUsers(ctx);
+    const unit = await displayUnit(ctx);
     const out = [];
     for (const user of users) {
       const readings = await loadReadings(ctx.db, user.id, now - DASHBOARD_DAYS * DAY);
@@ -282,7 +290,7 @@ export async function handleAnalyticsRoute(ctx: ForkCtx): Promise<Response | nul
     return jsonResponse({ generatedAt: now, users: out });
   }
   if (apiAnalysis) {
-    const user = await findUser(ctx.db, Number(apiAnalysis[1]));
+    const user = await findUser(ctx, Number(apiAnalysis[1]));
     if (!user) return jsonResponse({ error: "Not found" }, 404);
     const { analysis } = await analysisFor(ctx, user);
     return jsonResponse(serializeAnalysis(analysis));

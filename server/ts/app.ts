@@ -9,6 +9,24 @@ import { activeUsers, countUnassigned, loadReadings } from "./data/readings_quer
 import { flagOutliers } from "./analysis/quality.ts";
 import { handleForkRoute } from "./routes/index.ts";
 import { handleApiV1 } from "./api_v1.ts";
+import {
+  LEGACY_ACCOUNT,
+  accountUnit,
+  findProfile,
+  loadPrincipal,
+  saveAccountUnit,
+  readingVisibleSql,
+  visibleProfiles,
+  type Principal,
+} from "./access.ts";
+import {
+  OidcError,
+  clearFlowCookie,
+  finishLogin,
+  startLogin,
+  type OidcConfig,
+  type OidcIdentity,
+} from "./oidc.ts";
 import { negotiateLocale, t, withDatePrefs, withLocale } from "./i18n/index.ts";
 import { datePrefsFromCookie, themeFromCookie } from "./routes/util.ts";
 import {
@@ -62,6 +80,8 @@ export interface AppEnv {
   ASSETS?: { fetch(request: Request): Promise<Response> };
   ALLOW_HTTP_SCALE?: boolean;
   YOW_BOOTSTRAP_TOKEN?: string;
+  /** OIDC sign-in; undefined keeps the single-household password login. */
+  oidc?: OidcConfig;
   captureWithings?: (scale: Row) => Promise<string>;
   lookupFirmwareOffer?: (identity: Row) => Promise<Row>;
 }
@@ -246,10 +266,15 @@ function cookieValue(request: Request): string | null {
 type BrowserSession = {
   token_hash: string;
   csrf: string;
+  /** 1 signed in, 2 first-run bootstrap step, 0 anonymous. */
   is_admin: number;
   auth_version: number;
   expires_at: number;
+  account_id?: number | null;
+  auth_method?: string | null;
 };
+/** True when the password sign-in (and /setup) is available. */
+const passwordLoginEnabled = (oidc?: OidcConfig) => !oidc || oidc.localLogin;
 async function browserSession(
   db: D1Database,
   request: Request,
@@ -291,23 +316,38 @@ async function browserSession(
     cookie: `${SESSION_COOKIE}=${fresh}; HttpOnly; ${new URL(request.url).protocol === "https:" ? "Secure; " : ""}SameSite=Strict; Path=/; Max-Age=86400`,
   };
 }
+/**
+ * The signed-in account of a session, read live from `accounts` (disabled
+ * accounts and revoked admin rights apply immediately). Password sessions
+ * belong to account 1 and stop working once OIDC replaces the password login.
+ */
 async function authenticated(
   db: D1Database,
   session: BrowserSession,
-): Promise<boolean> {
-  return (
-    session.is_admin === 1 &&
-    session.auth_version === Number((await setting(db, "auth_version")) ?? "0")
+  oidc?: OidcConfig,
+): Promise<Principal | null> {
+  if (
+    session.is_admin !== 1 ||
+    session.auth_version !== Number((await setting(db, "auth_version")) ?? "0")
+  )
+    return null;
+  const method = session.auth_method ?? "password";
+  if (method === "password" && !passwordLoginEnabled(oidc)) return null;
+  if (method === "oidc" && !oidc) return null;
+  return loadPrincipal(
+    db,
+    method === "password" ? LEGACY_ACCOUNT : (session.account_id ?? null),
   );
 }
 async function rotateSession(
   db: D1Database,
   old: BrowserSession,
-  admin: boolean,
+  accountId: number | null,
   secure: boolean,
+  method: "password" | "oidc" = "password",
 ): Promise<string> {
   const token = randomHex(32);
-  const authVersion = admin
+  const authVersion = accountId
     ? Number((await setting(db, "auth_version")) ?? "0")
     : 0;
   await db.batch([
@@ -316,14 +356,16 @@ async function rotateSession(
       .bind(old.token_hash),
     db
       .prepare(
-        "INSERT INTO admin_sessions(token_hash,csrf,is_admin,auth_version,expires_at) VALUES(?,?,?,?,?)",
+        "INSERT INTO admin_sessions(token_hash,csrf,is_admin,auth_version,expires_at,account_id,auth_method) VALUES(?,?,?,?,?,?,?)",
       )
       .bind(
         await digest(token),
         randomHex(24),
-        admin ? 1 : 0,
+        accountId ? 1 : 0,
         authVersion,
         now() + 7 * 86400,
+        accountId,
+        accountId ? method : null,
       ),
   ]);
   return `${SESSION_COOKIE}=${token}; HttpOnly; ${secure ? "Secure; " : ""}SameSite=Strict; Path=/; Max-Age=${7 * 86400}`;
@@ -683,7 +725,8 @@ async function importCaptureUsers(
   stored: { digest: string; capture: Capture },
   importSettings: boolean,
   timeZone: string | null,
-  selected?: Set<number>,
+  selected: Set<number> | undefined,
+  accountId: number,
 ): Promise<void> {
   const roster = stored.capture.sp!.users;
   const existing = await rows(db, "SELECT id,name,short_name,sex FROM users");
@@ -707,7 +750,7 @@ async function importCaptureUsers(
       statements.push(
         db
           .prepare(
-            "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(?,?,?,?,?,?,?,?,?)",
           )
           .bind(
             user.id,
@@ -720,6 +763,7 @@ async function importCaptureUsers(
             user.sx,
             user.wt,
             now(),
+            accountId,
           ),
       );
     statements.push(
@@ -902,6 +946,7 @@ function parsedUser(form: FormData): {
 async function createUser(
   db: D1Database,
   user: ReturnType<typeof parsedUser>,
+  accountId: number,
 ): Promise<number> {
   const highest = await one<{ id: number }>(
     db,
@@ -916,7 +961,7 @@ async function createUser(
   await db.batch([
     db
       .prepare(
-        "INSERT INTO users(id,name,short_name,height_cm,age_years,birth_date,sex,reference_weight_kg,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO users(id,name,short_name,height_cm,age_years,birth_date,sex,reference_weight_kg,created_at,account_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
       )
       .bind(
         id,
@@ -928,6 +973,7 @@ async function createUser(
         user.sex,
         user.weight,
         now(),
+        accountId,
       ),
     ...memberships,
     saveSetting(db, "next_local_user_id", String(id + 1)),
@@ -1016,6 +1062,11 @@ function readingsUnauthorized(): Response {
     },
   );
 }
+/**
+ * The household sync password (Basic `reader:<password>`) predates accounts:
+ * it reaches only the profiles of the legacy account 1.
+ */
+const LEGACY_SYNC_PROFILES = `account_id=${LEGACY_ACCOUNT}`;
 async function resolveApiUser(
   db: D1Database,
   userRef: string,
@@ -1027,14 +1078,14 @@ async function resolveApiUser(
     return (
       (await one<{ id: number; name: string }>(
         db,
-        "SELECT id,name FROM users WHERE id=?",
+        `SELECT id,name FROM users WHERE id=? AND ${LEGACY_SYNC_PROFILES}`,
         id,
       )) ?? json({ error: "Unknown user" }, 404)
     );
   }
   const matches = await rows<{ id: number; name: string }>(
     db,
-    "SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 ORDER BY id LIMIT 2",
+    `SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 AND ${LEGACY_SYNC_PROFILES} ORDER BY id LIMIT 2`,
     userRef.toUpperCase(),
   );
   if (matches.length > 1)
@@ -1422,7 +1473,11 @@ async function queueRosterEdits(db: D1Database, userId: number) {
     }
   }
 }
-async function integratedApi(request: Request, env: AppEnv): Promise<Response> {
+async function integratedApi(
+  request: Request,
+  env: AppEnv,
+  principal: Principal,
+): Promise<Response> {
   const url = new URL(request.url),
     path = url.pathname,
     db = env.DB;
@@ -1578,6 +1633,7 @@ async function integratedApi(request: Request, env: AppEnv): Promise<Response> {
       false,
       null,
       new Set(body.userIds),
+      principal.accountId,
     );
     return json({ imported: true });
   }
@@ -1730,7 +1786,15 @@ async function handleAppInner(
       ? env.bridgeRequest(request, null)
       : json({ error: "Bridge is unavailable" }, 503);
   }
-  const adminConfigured = !!(await setting(db, "admin_password"));
+  if (
+    env.oidc &&
+    method === "GET" &&
+    (path === "/login/oidc" || path === "/login/oidc/callback")
+  )
+    return oidcRoute(request, db, env.oidc, path);
+  // With OIDC there is no first-run password: the identity provider decides.
+  const adminConfigured =
+    !!env.oidc || !!(await setting(db, "admin_password"));
   if (
     !cookieValue(request) &&
     path !== "/setup" &&
@@ -1754,9 +1818,13 @@ async function handleAppInner(
   }
   const { row: browser, cookie } = await browserSession(db, request);
   const csrf = browser.csrf;
-  const loggedIn = await authenticated(db, browser);
+  const principal = await authenticated(db, browser, env.oidc);
+  const loggedIn = principal !== null;
+  // Admin is a device and firmware role; it grants no access to other accounts' data.
+  const isAdmin = principal?.isAdmin === true;
   if (path.startsWith("/api/bridge/")) {
     if (!loggedIn) return json({ error: "Sign in first" }, 401);
+    if (!isAdmin) return json({ error: "Admins only" }, 403);
     if (
       request.headers.get("Origin") !== url.origin &&
       (method === "POST" || path.endsWith("/ui/socket"))
@@ -1778,6 +1846,7 @@ async function handleAppInner(
     path === "/api/config/time"
   ) {
     if (!loggedIn) return json({ error: "Sign in first" }, 401);
+    if (!isAdmin) return json({ error: "Admins only" }, 403);
     if (
       method === "POST" &&
       (!equal(request.headers.get("X-CSRF-Token") ?? "", csrf) ||
@@ -1785,7 +1854,7 @@ async function handleAppInner(
     )
       return json({ error: "Invalid request origin or CSRF token" }, 403);
     try {
-      return await integratedApi(request, env);
+      return await integratedApi(request, env, principal);
     } catch (error) {
       return json({ error: safeError(error) }, 400);
     }
@@ -1798,8 +1867,9 @@ async function handleAppInner(
     !path.startsWith("/api/") &&
     !path.endsWith("/export.csv")
       ? {
-          users: await activeUsers(db),
-          unassigned: await countUnassigned(db),
+          users: await activeUsers(db, principal),
+          unassigned: await countUnassigned(db, principal),
+          admin: isAdmin,
         }
       : {};
   const page = (
@@ -1820,8 +1890,13 @@ async function handleAppInner(
     );
   const go = (location: string, message = "") =>
     redirect(location, message, cookie);
+  // The web backup is a full household dump, so it exists only in the
+  // single-household mode. With OIDC the operator backs up the database.
+  const householdBackup =
+    !env.oidc && isAdmin && principal?.accountId === LEGACY_ACCOUNT;
   if (path.startsWith("/api/backup/")) {
     if (!loggedIn) return json({ error: "Sign in first" }, 401);
+    if (!householdBackup) return json({ error: "Not found" }, 404);
     try {
       if (path === "/api/backup/export" && method === "GET")
         return new Response(JSON.stringify(await exportBackup(db), null, 2), {
@@ -1911,10 +1986,11 @@ async function handleAppInner(
           file.name.slice(0, 120),
           browser.token_hash,
         );
-        const users = await rows(
-          db,
-          "SELECT id,name,short_name FROM users WHERE active=1 ORDER BY name",
-        );
+        const users = await visibleProfiles(db, principal!, {
+          columns: "id,name,short_name",
+          own: true,
+          order: "name",
+        });
         const scales = await rows(
           db,
           "SELECT id,label,mac FROM scales ORDER BY label,id",
@@ -1948,13 +2024,17 @@ async function handleAppInner(
             // Same validation as Users > Add User. No scale membership is
             // granted, so the scale's roster does not change.
             const profile = parsedUser(form);
-            user = { id: await createUser(db, profile), name: profile.name };
+            user = {
+              id: await createUser(db, profile, principal!.accountId),
+              name: profile.name,
+            };
             return user.id;
           }
-          const existing = await one(
+          const existing = await findProfile(
             db,
-            "SELECT id,name FROM users WHERE id=?",
+            principal!,
             Number(choice),
+            "write",
           );
           if (!existing) throw new Error(t("msg.chooseUser"));
           user = { id: Number(existing.id), name: String(existing.name) };
@@ -1990,6 +2070,7 @@ async function handleAppInner(
     method,
     csrf,
     loggedIn,
+    principal,
     adminConfigured,
     page,
     go,
@@ -2006,10 +2087,11 @@ async function handleAppInner(
       path,
       submitted,
       browser,
-      loggedIn,
+      principal,
       cookie,
       env.YOW_BOOTSTRAP_TOKEN,
       env.captureWithings,
+      env.oidc,
     );
   }
   if (method !== "GET")
@@ -2023,23 +2105,29 @@ async function handleAppInner(
   }
   if (path === "/setup") return go("/login");
   if (path === "/login")
-    return loggedIn ? go("/") : page(t("page.login"), loginPage(csrf));
+    return loggedIn
+      ? go("/")
+      : page(
+          t("page.login"),
+          loginPage(csrf, {
+            password: passwordLoginEnabled(env.oidc),
+            oidcProvider: env.oidc?.providerName,
+          }),
+        );
   if (!loggedIn) return go("/login");
+  const me = principal!;
   if (path === "/readings") {
     const metrics = await observedMetrics(db);
     const metric =
       metrics.find((m) => m.type === Number(url.searchParams.get("metric")))
         ?.type ?? 1;
-    const users = await rows(
-      db,
-      "SELECT id,name FROM users WHERE active=1 ORDER BY name,id",
-    );
+    const users = await visibleProfiles(db, me);
     const userParam = url.searchParams.get("user") ?? "all";
     const userFilter =
       userParam === "unassigned" || users.some((u) => String(u.id) === userParam)
         ? userParam
         : "all";
-    const unassignedCount = await countUnassigned(db);
+    const unassignedCount = await countUnassigned(db, me);
     const metricWhere =
       metric === 1
         ? "r.weight_value IS NOT NULL"
@@ -2051,7 +2139,7 @@ async function handleAppInner(
       `SELECT r.*,s.label AS scale_label,u.name AS user_name,
       h.synced_at AS health_sync_acknowledged_at FROM readings r JOIN scales s ON s.id=r.scale_id
       LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id`,
-      `${metricWhere}${userFilter === "unassigned" ? " AND r.user_id IS NULL" : userFilter === "all" ? "" : " AND r.user_id=?"}`,
+      `${readingVisibleSql(me)} AND ${metricWhere}${userFilter === "unassigned" ? " AND r.user_id IS NULL" : userFilter === "all" ? "" : " AND r.user_id=?"}`,
       [
         ...(metric === 1 ? [] : [metric]),
         ...(userFilter === "all" || userFilter === "unassigned" ? [] : [Number(userFilter)]),
@@ -2069,8 +2157,8 @@ async function handleAppInner(
       t("page.readings"),
       readingsPage(
         keyset.rows,
-        users,
-        (await setting(db, "display_weight_unit")) ?? "kg",
+        await visibleProfiles(db, me, { own: true }),
+        await accountUnit(db, me),
         csrf,
         metrics,
         metric,
@@ -2095,7 +2183,7 @@ async function handleAppInner(
   const userReadings = /^\/users\/(\d+)\/readings$/.exec(path);
   if (userReadings) {
     const id = Number(userReadings[1]);
-    const user = await one(db, "SELECT * FROM users WHERE id=?", id);
+    const user = await findProfile(db, me, id, "read");
     if (!user) return new Response("Not Found", { status: 404 });
     const metrics = await observedMetrics(db, id);
     const metric =
@@ -2132,7 +2220,7 @@ async function handleAppInner(
       userReadingsPage(
         user,
         keyset.rows,
-        (await setting(db, "display_weight_unit")) ?? "kg",
+        await accountUnit(db, me),
         metrics,
         metric,
         {
@@ -2145,6 +2233,11 @@ async function handleAppInner(
       "/readings",
     );
   }
+  if (
+    !isAdmin &&
+    (path === "/firmware" || path === "/scales" || /^\/scales\/\d+$/.test(path))
+  )
+    return new Response("Not Found", { status: 404 });
   if (path === "/firmware") {
     return page(t("page.firmware"), firmwareWorkspace(csrf), "/firmware");
   }
@@ -2174,11 +2267,20 @@ async function handleAppInner(
     return page(t("page.scales"), scalesWorkspace(scales, csrf, localUsers), "/scales");
   }
   if (path === "/users" || /^\/users\/\d+$/.test(path)) {
-    const users = await rows(
+    // Profiles of this account; shared profiles are read-only and live in the overviews.
+    const users = await visibleProfiles<Row>(db, me, {
+      columns: "*",
+      own: true,
+      activeOnly: false,
+      order: "active DESC,name,id",
+    });
+    // Everyone may put their own profile on a scale; only admins see device details.
+    const scales = await rows(
       db,
-      "SELECT * FROM users ORDER BY active DESC,name,id",
+      isAdmin
+        ? "SELECT * FROM scales ORDER BY label,id"
+        : "SELECT id,label,model FROM scales ORDER BY label,id",
     );
-    const scales = await rows(db, "SELECT * FROM scales ORDER BY label,id");
     const memberships = new Map<number, Set<number>>();
     for (const user of users)
       memberships.set(
@@ -2211,15 +2313,19 @@ async function handleAppInner(
         }
       | undefined;
     const requested = Number(url.searchParams.get("preview_scale"));
-    if (Number.isInteger(requested) && requested > 0) {
+    if (isAdmin && Number.isInteger(requested) && requested > 0) {
       const scale = scales.find((item) => item.id === requested);
       if (scale) {
         const reviewed = await reviewedCapture(db, scale.id);
+        const taken = new Set(
+          (await rows(db, "SELECT id FROM users")).map((u) => Number(u.id)),
+        );
         if (reviewed) {
           preview = {
             scale,
+            // Scale-side ids are global: hide ids already taken by any account.
             users: reviewed.capture.sp!.users.filter(
-              (item) => !users.some((user) => user.id === item.id),
+              (item) => !taken.has(item.id),
             ),
             digest: reviewed.digest,
             settingsStatus: "unavailable",
@@ -2270,6 +2376,7 @@ async function handleAppInner(
         scales.some((scale) => scale.id === importScaleId)
           ? importScaleId
           : undefined,
+        isAdmin,
       ),
       "/users",
     );
@@ -2279,7 +2386,7 @@ async function handleAppInner(
       t("page.sync"),
       syncPage(
         url.origin,
-        await rows(db, "SELECT * FROM users WHERE active=1 ORDER BY name"),
+        await visibleProfiles<Row>(db, me, { columns: "*", order: "name" }),
       ),
       "/sync",
     );
@@ -2289,19 +2396,232 @@ async function handleAppInner(
       t("page.settings"),
       settingsWorkspace(
         csrf,
-        (await setting(db, "display_weight_unit")) ?? "kg",
+        await accountUnit(db, me),
         mode === "separate" ||
           (mode === null && !!(await setting(db, "api_password"))),
         themeFromCookie(request),
         await rows(
           db,
-          "SELECT id,name,created_at,last_used_at,revoked_at FROM api_tokens ORDER BY id DESC",
+          "SELECT id,name,created_at,last_used_at,revoked_at FROM api_tokens WHERE account_id=? ORDER BY id DESC",
+          me.accountId,
         ),
+        {
+          backup: householdBackup,
+          passwords:
+            isAdmin &&
+            me.accountId === LEGACY_ACCOUNT &&
+            passwordLoginEnabled(env.oidc),
+        },
       ),
       "/settings",
     );
   }
   return new Response("Not Found", { status: 404 });
+}
+
+/** Shown after a successful OIDC callback instead of a redirect: the session
+ * cookie is SameSite=Strict, and a redirect that is still part of the
+ * cross-site navigation from the identity provider would arrive without it. */
+function withCookies(response: Response, cookies: (string | undefined)[]): Response {
+  for (const cookie of cookies)
+    if (cookie) response.headers.append("Set-Cookie", cookie);
+  return response;
+}
+
+function oidcLanding(cookies: string[], target = "/"): Response {
+  return withCookies(
+    html(
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${escapeHtml(target)}"><title>${escapeHtml(t("auth.signingIn"))}</title><p><a href="${escapeHtml(target)}">${escapeHtml(t("auth.continue"))}</a></p>`,
+    ),
+    cookies,
+  );
+}
+
+function oidcFailure(message: string, origin: string): Response {
+  return withCookies(
+    html(
+      layout(
+        t("page.login"),
+        `<section class="card"><h1>${escapeHtml(t("auth.oidcFailed"))}</h1><p>${escapeHtml(message)}</p><p><a href="/login">${escapeHtml(t("auth.tryAgain"))}</a></p></section>`,
+        "",
+        false,
+      ),
+      403,
+    ),
+    [clearFlowCookie(origin)],
+  );
+}
+
+/** GET /login/oidc and /login/oidc/callback. */
+async function oidcRoute(
+  request: Request,
+  db: D1Database,
+  oidc: OidcConfig,
+  path: string,
+): Promise<Response> {
+  const url = new URL(request.url);
+  if (path === "/login/oidc") {
+    try {
+      return await startLogin(oidc, url.origin);
+    } catch (error) {
+      console.error("OIDC start failed", error);
+      return oidcFailure(t("auth.oidcUnavailable"), url.origin);
+    }
+  }
+  let identity: OidcIdentity;
+  try {
+    identity = await finishLogin(oidc, request);
+  } catch (error) {
+    if (error instanceof OidcError) return oidcFailure(error.message, url.origin);
+    console.error("OIDC callback failed", error);
+    return oidcFailure(t("auth.oidcUnavailable"), url.origin);
+  }
+  if (oidc.allowedGroup && !identity.groups.includes(oidc.allowedGroup))
+    return oidcFailure(t("auth.notAllowed"), url.origin);
+  const isAdmin = !!oidc.adminGroup && identity.groups.includes(oidc.adminGroup);
+  const secure = url.protocol === "https:";
+  const { row: session, cookie } = await browserSession(db, request);
+  const existing = await one<{ id: number; disabled_at: number | null }>(
+    db,
+    "SELECT id,disabled_at FROM accounts WHERE oidc_issuer=? AND oidc_sub=?",
+    identity.issuer,
+    identity.sub,
+  );
+  let accountId: number;
+  if (existing) {
+    if (existing.disabled_at !== null)
+      return oidcFailure(t("auth.accountDisabled"), url.origin);
+    accountId = Number(existing.id);
+    // Admin follows the group on every sign-in, so removing it in the provider takes effect.
+    await run(
+      db,
+      "UPDATE accounts SET is_admin=?,email=?,display_name=?,last_login_at=? WHERE id=?",
+      isAdmin ? 1 : 0,
+      identity.email,
+      identity.name,
+      now(),
+      accountId,
+    );
+  } else {
+    const legacy = await one(
+      db,
+      "SELECT id FROM accounts WHERE id=? AND oidc_sub IS NULL AND disabled_at IS NULL",
+      LEGACY_ACCOUNT,
+    );
+    const legacyHasData = legacy
+      ? !!(await one(db, "SELECT 1 AS x FROM users WHERE account_id=? LIMIT 1", LEGACY_ACCOUNT))
+      : false;
+    if (isAdmin && legacy && legacyHasData) {
+      // First admin sign-in on an existing installation: ask before linking.
+      await db.batch([
+        db.prepare("DELETE FROM oidc_pending WHERE expires_at<=?").bind(now()),
+        db
+          .prepare(
+            "INSERT OR REPLACE INTO oidc_pending(token_hash,oidc_issuer,oidc_sub,email,display_name,expires_at) VALUES(?,?,?,?,?,?)",
+          )
+          .bind(
+            session.token_hash,
+            identity.issuer,
+            identity.sub,
+            identity.email,
+            identity.name,
+            now() + 600,
+          ),
+      ]);
+      return withCookies(
+        html(
+        layout(
+          t("auth.takeoverTitle"),
+          `<section class="card"><h1>${escapeHtml(t("auth.takeoverTitle"))}</h1><p>${escapeHtml(t("auth.takeoverText", { name: identity.name }))}</p><form action="/login/oidc/takeover" method="post" class="form-stack"><input type="hidden" name="_csrf" value="${session.csrf}"><div class="form-actions"><button name="choice" value="takeover">${escapeHtml(t("auth.takeoverYes"))}</button><button name="choice" value="new" class="secondary">${escapeHtml(t("auth.takeoverNo"))}</button></div></form></section>`,
+          session.csrf,
+          false,
+        ),
+        ),
+        [clearFlowCookie(url.origin), cookie],
+      );
+    }
+    accountId = await createAccount(db, identity, isAdmin);
+  }
+  return oidcLanding([
+    clearFlowCookie(url.origin),
+    await rotateSession(db, session, accountId, secure, "oidc"),
+  ]);
+}
+
+async function createAccount(
+  db: D1Database,
+  identity: Pick<OidcIdentity, "issuer" | "sub" | "email" | "name">,
+  isAdmin: boolean,
+): Promise<number> {
+  // ON CONFLICT: a parallel first sign-in of the same identity reuses that row.
+  await run(
+    db,
+    "INSERT INTO accounts(oidc_issuer,oidc_sub,email,display_name,is_admin,created_at,last_login_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(oidc_issuer,oidc_sub) DO NOTHING",
+    identity.issuer,
+    identity.sub,
+    identity.email,
+    identity.name,
+    isAdmin ? 1 : 0,
+    now(),
+    now(),
+  );
+  const row = await one<{ id: number }>(
+    db,
+    "SELECT id FROM accounts WHERE oidc_issuer=? AND oidc_sub=?",
+    identity.issuer,
+    identity.sub,
+  );
+  if (!row) throw new Error("Account could not be created");
+  return Number(row.id);
+}
+
+/** POST /login/oidc/takeover: link account 1 (all existing profiles) or start empty. */
+async function oidcTakeover(
+  db: D1Database,
+  session: BrowserSession,
+  form: FormData,
+  secure: boolean,
+): Promise<Response> {
+  const pending = await one<{
+    oidc_issuer: string;
+    oidc_sub: string;
+    email: string | null;
+    display_name: string;
+  }>(
+    db,
+    "SELECT * FROM oidc_pending WHERE token_hash=? AND expires_at>?",
+    session.token_hash,
+    now(),
+  );
+  if (!pending) return redirect("/login", t("auth.takeoverExpired"));
+  await run(db, "DELETE FROM oidc_pending WHERE token_hash=?", session.token_hash);
+  const identity = {
+    issuer: pending.oidc_issuer,
+    sub: pending.oidc_sub,
+    email: pending.email,
+    name: pending.display_name,
+  };
+  let accountId: number | null = null;
+  if (formText(form, "choice") === "takeover") {
+    // Only while account 1 is still unlinked; a parallel takeover loses.
+    const linked = await run(
+      db,
+      "UPDATE accounts SET oidc_issuer=?,oidc_sub=?,email=?,display_name=?,is_admin=1,last_login_at=? WHERE id=? AND oidc_sub IS NULL AND disabled_at IS NULL",
+      identity.issuer,
+      identity.sub,
+      identity.email,
+      identity.name,
+      now(),
+      LEGACY_ACCOUNT,
+    );
+    if (linked.meta.changes === 1) accountId = LEGACY_ACCOUNT;
+  }
+  accountId ??= await createAccount(db, identity, true);
+  return redirect(
+    "/",
+    t("msg.signedIn"),
+    await rotateSession(db, session, accountId, secure, "oidc"),
+  );
 }
 
 async function browserPost(
@@ -2310,16 +2630,23 @@ async function browserPost(
   path: string,
   form: FormData,
   session: BrowserSession,
-  loggedIn: boolean,
+  principal: Principal | null,
   cookie?: string,
   bootstrapToken?: string,
   captureWithings?: (scale: Row) => Promise<string>,
+  oidc?: OidcConfig,
 ): Promise<Response> {
   const go = (location: string, message = "", replacement = cookie) =>
     redirect(location, message, replacement);
   const secure = new URL(request.url).protocol === "https:";
+  const loggedIn = principal !== null;
+  const isAdmin = principal?.isAdmin === true;
+  if (path === "/login/oidc/takeover") {
+    if (!oidc) return new Response("Not Found", { status: 404 });
+    return oidcTakeover(db, session, form, secure);
+  }
   if (path === "/setup") {
-    if (await setting(db, "admin_password")) return go("/login");
+    if (oidc || (await setting(db, "admin_password"))) return go("/login");
     if (bootstrapToken && session.is_admin !== 2) {
       if (await authLimit(db, request, "bootstrap"))
         return go("/setup", t("msg.tooManyAttempts"));
@@ -2388,15 +2715,16 @@ async function browserPost(
       return go(
         "/",
         t("msg.passwordSet"),
-        await rotateSession(db, session, true, secure),
+        await rotateSession(db, session, LEGACY_ACCOUNT, secure),
       );
     } catch (error) {
       return go("/setup", safeError(error));
     }
   }
   if (path === "/login") {
+    if (!passwordLoginEnabled(oidc)) return go("/login");
     const encoded = await setting(db, "admin_password");
-    if (!encoded) return go("/setup");
+    if (!encoded) return go(oidc ? "/login" : "/setup", oidc ? t("msg.invalidPassword") : "");
     if (await authLimit(db, request, "login"))
       return go("/login", t("msg.tooManyAttempts"));
     if (!(await passwordMatches(formText(form, "password"), encoded))) {
@@ -2404,18 +2732,38 @@ async function browserPost(
       return go("/login", t("msg.invalidPassword"));
     }
     await authLimit(db, request, "login", false);
-    return go("/", t("msg.signedIn"), await rotateSession(db, session, true, secure));
+    return go(
+      "/",
+      t("msg.signedIn"),
+      await rotateSession(db, session, LEGACY_ACCOUNT, secure),
+    );
   }
   if (!loggedIn) return go("/login");
+  const me = principal!;
   if (path === "/logout")
     return go(
       "/login",
       t("msg.signedOut"),
-      await rotateSession(db, session, false, secure),
+      await rotateSession(db, session, null, secure),
     );
+  // Devices, captures and scale settings are the admin's job.
+  if (
+    !isAdmin &&
+    (path.startsWith("/scales") ||
+      path === "/users/fetch-withings" ||
+      path.startsWith("/users/import-withings"))
+  )
+    return new Response("Not Found", { status: 404 });
 
   try {
     if (path === "/settings") {
+      // The household passwords belong to the legacy admin account only.
+      if (
+        !isAdmin ||
+        me.accountId !== LEGACY_ACCOUNT ||
+        !passwordLoginEnabled(oidc)
+      )
+        return new Response("Not Found", { status: 404 });
       const purpose = formText(form, "purpose");
       if (purpose === "sync_password") {
         if (
@@ -2485,9 +2833,9 @@ async function browserPost(
     }
     if (path === "/preferences") {
       const unit = formText(form, "weight_unit");
-      if (!["kg", "lb", "st"].includes(unit))
+      if (unit !== "kg" && unit !== "lb" && unit !== "st")
         throw new Error(t("msg.invalidUnit"));
-      await db.batch([saveSetting(db, "display_weight_unit", unit)]);
+      await saveAccountUnit(db, me, unit);
       return go("/settings", t("msg.unitSaved"));
     }
     if (path === "/scales") {
@@ -2851,19 +3199,20 @@ async function browserPost(
         false,
         null,
         new Set(selected),
+        me.accountId,
       );
       return go("/users", t("msg.selectedUsersImported"));
     }
 
     if (path === "/users") {
       const user = parsedUser(form);
-      const id = await createUser(db, user);
+      const id = await createUser(db, user, me.accountId);
       return go("/users", t("msg.userAdded", { name: user.name, id }));
     }
     const userDelete = /^\/users\/(\d+)\/delete$/.exec(path);
     if (userDelete) {
       const id = Number(userDelete[1]);
-      const user = await one(db, "SELECT id FROM users WHERE id=?", id);
+      const user = await findProfile(db, me, id, "write");
       if (!user) return new Response("Not Found", { status: 404 });
       const statements: D1PreparedStatement[] = [
         db
@@ -2937,7 +3286,7 @@ async function browserPost(
     const userPath = /^\/users\/(\d+)$/.exec(path);
     if (userPath) {
       const id = Number(userPath[1]);
-      if (!(await one(db, "SELECT id FROM users WHERE id=?", id)))
+      if (!(await findProfile(db, me, id, "write")))
         return new Response("Not Found", { status: 404 });
       if (formText(form, "purpose") === "retire") {
         await db.batch([
@@ -2976,12 +3325,12 @@ async function browserPost(
     if (readingAssign) {
       const id = Number(readingAssign[1]),
         userId = formInteger(form, "user_id");
-      if (!(await one(db, "SELECT id FROM users WHERE id=?", userId)))
+      if (!(await findProfile(db, me, userId, "write")))
         throw new Error(t("msg.unknownUser"));
       const [result] = await db.batch([
         db
           .prepare(
-            "UPDATE readings SET user_id=?,attribution='manual' WHERE id=? AND user_id IS NULL",
+            `UPDATE readings SET user_id=?,attribution='manual' WHERE id=? AND user_id IS NULL AND ${readingVisibleSql(me, "readings")}`,
           )
           .bind(userId, id),
         refreshRecognitionWeight(db, userId),
@@ -2995,7 +3344,7 @@ async function browserPost(
     if (readingDelete) {
       const result = await run(
         db,
-        "DELETE FROM readings WHERE id=? AND user_id IS NULL",
+        `DELETE FROM readings WHERE id=? AND user_id IS NULL AND ${readingVisibleSql(me, "readings")}`,
         Number(readingDelete[1]),
       );
       return go(
