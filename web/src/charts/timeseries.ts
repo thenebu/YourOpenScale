@@ -448,7 +448,7 @@ export function mountTimeSeries(el: HTMLElement, metric: MetricAnalysis, ctx: Ti
       resetBtn.textContent = i18n("chart.resetZoom");
       resetBtn.hidden = true;
       resetBtn.addEventListener("click", reset);
-      if (tools) tools.append(resetBtn);
+      if (tools) tools.prepend(resetBtn);
       else {
         const holder = document.createElement("div");
         holder.className = "chart-tools";

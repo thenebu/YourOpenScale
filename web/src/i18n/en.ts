@@ -3,6 +3,8 @@ export const en = {
   "chart.ariaLabel": "{label} chart. Use the arrow keys to move between values.",
   "chart.ariaLabelPlain": "{label}. Use the arrow keys to move between values.",
   "chart.resetZoom": "Reset zoom",
+  "chart.expand": "Enlarge chart",
+  "chart.collapse": "Close enlarged view",
   "chart.goal": "Goal {value}",
   "chart.trend": "Trend",
   "chart.deltaPrevious": "Δ previous",

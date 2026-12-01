@@ -263,3 +263,28 @@ test("copy buttons with data-copy-target are handled by the copy listener", asyn
   });
   expect(ok).toBe("hello");
 });
+
+test("enlarge button lays a chart over the viewport and Escape / back close it", async ({ page }) => {
+  await page.goto(`${OVERVIEW}?range=all`);
+  await page.waitForLoadState("networkidle");
+  const card = page.locator("#chart-years");
+  await card.scrollIntoViewIfNeeded();
+  const chart = await mounted(page, "chart-years");
+  const small = (await chart.boundingBox())!;
+  const button = card.getByRole("button", { name: "Enlarge chart" });
+  await button.click();
+  await expect(card).toHaveClass(/chart-card--expanded/);
+  await expect(card.getByRole("button", { name: "Close enlarged view" })).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(async () => (await chart.boundingBox())!.height).toBeGreaterThan(small.height + 200);
+  await expect.poll(async () => (await chart.locator("svg").boundingBox())!.width).toBeGreaterThan(small.width);
+  await page.keyboard.press("Escape");
+  await expect(card).not.toHaveClass(/chart-card--expanded/);
+  await expect(page).toHaveURL(/range=all/);
+
+  await card.getByRole("button", { name: "Enlarge chart" }).click();
+  await expect(card).toHaveClass(/chart-card--expanded/);
+  await page.goBack();
+  await expect(card).not.toHaveClass(/chart-card--expanded/);
+  await expect(page).toHaveURL(/\/users\/1\/overview\?range=all/);
+  await expect(page.locator("#chart-calendar .chart-expand")).toHaveCount(0);
+});

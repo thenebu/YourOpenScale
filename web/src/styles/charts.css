@@ -122,3 +122,40 @@
 @media (prefers-reduced-motion: reduce) {
   .chart-tooltip { transition: none !important; }
 }
+
+/* Enlarged chart (web/src/charts/expand.ts): the card covers the viewport, the chart takes the free height. */
+.chart-expand { color: var(--color-text-muted); }
+html.chart-expanded { overflow: hidden; }
+/* !important: page layers (overview.css) style .chart-card later in the cascade and would win otherwise. */
+.chart-card.chart-card--expanded {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: var(--z-toast) !important;
+  margin: 0 !important;
+  padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
+    max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left)) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background: var(--color-surface) !important;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.chart-card--expanded > .chart-tools {
+  position: absolute;
+  top: max(var(--space-3), env(safe-area-inset-top));
+  right: max(var(--space-3), env(safe-area-inset-right));
+  z-index: 1;
+}
+.chart-card--expanded > .chart-title,
+.chart-card--expanded > .chart-summary { padding-right: 96px; }
+.chart-card.chart-card--expanded > .chart {
+  flex: 1 1 0;
+  height: auto !important;
+  min-height: 200px;
+}
+/* Phone in landscape: drop the summary so the chart gets the height. */
+@media (max-height: 500px) {
+  .chart-card--expanded > .chart-summary { display: none; }
+}
