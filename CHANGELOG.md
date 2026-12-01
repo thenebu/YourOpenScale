@@ -6,6 +6,8 @@ All notable changes to YourOpenScale are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
 ### Added
 - Single sign-on with Authentik or any OpenID Connect provider (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`; Authorization Code flow with PKCE, ID token checked with `jose`). Accounts are created at the first sign-in and matched by issuer and subject. Members of `OIDC_ADMIN_GROUP` are admins, `OIDC_ALLOWED_GROUP` limits who may sign in. The first admin can take over the existing household data. See `docs/oidc-authentik.md`.
 - Accounts own profiles (migration 0012: `accounts`, `users.account_id`, `profile_shares`). Every page, the CSV export, `/api/ui/*` and `/api/v1` show only the profiles of the signed-in account and profiles shared with it; other profiles answer 404. Admin is a device and firmware role without access to other accounts' measurements. A route matrix test checks all of this.
