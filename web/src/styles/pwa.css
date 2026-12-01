@@ -31,9 +31,4 @@
     margin-top: var(--space-4);
     color: var(--color-text-muted);
   }
-  @media (display-mode: standalone) {
-    .site-footer a[href^="https://github.com"] {
-      display: none;
-    }
-  }
 }

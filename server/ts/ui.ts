@@ -174,7 +174,7 @@ export function layout(
     <title>${e(title)} · YourOpenScale</title><link rel="icon" href="/favicon.png" type="image/png">${PWA_HEAD}
     <meta name="csrf-token" content="${e(csrf)}"><script src="/app.js?v=${WEB_APP_VERSION}" defer></script>${assetTags(opts.entries ?? ["app"])}</head><body>
     ${nav}
-    ${flash}<main>${body}</main><footer class="site-footer"><span>YourOpenScale · v${e(WEB_APP_VERSION)}</span><a class="link link-quiet" href="https://github.com/TomAnthony/YourOwnWeigh" target="_blank" rel="noopener noreferrer">${e(t("footer.basedOn"))}</a>${langSwitch(currentLocale(), back)}${themeSwitch(opts.theme ?? null, back)}</footer></body></html>`;
+    ${flash}<main>${body}</main><footer class="site-footer"><a class="link link-quiet site-footer-brand" href="https://github.com/thenebu/YourOpenScale" target="_blank" rel="noopener noreferrer">YourOpenScale · v${e(WEB_APP_VERSION)}</a><a class="link link-quiet" href="https://github.com/TomAnthony/YourOwnWeigh" target="_blank" rel="noopener noreferrer">${e(t("footer.basedOn"))}</a>${langSwitch(currentLocale(), back)}${themeSwitch(opts.theme ?? null, back)}</footer></body></html>`;
 }
 const authShell = (inner: string): string =>
   `<div class="auth-page"><div class="auth-brand"><img src="/favicon.png" width="48" height="48" alt=""><strong>YourOpenScale</strong></div><section class="card auth-card">${inner}</section></div>`;
