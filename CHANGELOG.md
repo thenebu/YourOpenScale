@@ -6,6 +6,9 @@ All notable changes to YourOpenScale are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Scale battery level: stored from every Wi-Fi session (`batterylvl`, migration 0013 `scales.battery_level`/`battery_at`), shown on the dashboard and the Scales page; green above 50 %, amber down to 21 %, red with "Replace batteries" at 20 % or less. Included in backups; older backups restore with no level. Idea from upstream PR #26.
+
 ### Changed
 - Records are compact tiles: 12-month and all-time low/high side by side, then the other records in the same style; green with a down arrow for lower weight, red with an up arrow for higher. New `high12m` record.
 - The footer version links to the YourOpenScale repository; GitHub links stay visible in the installed app.

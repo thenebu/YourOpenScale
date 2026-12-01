@@ -478,3 +478,34 @@ test("firmware observations survive restore and pre-tracking backups still impor
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("scale battery level survives backup, is validated, and older backups default it to null", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-battery-backup-"));
+  const store = new LocalSqlite(join(dir, "db"));
+  try {
+    await seed(store);
+    await store.prepare("UPDATE scales SET battery_level=64,battery_at=1793000000 WHERE id=7").run();
+    const backup = await exportBackup(store.asD1());
+    assert.equal(backup.sections.scales[0].battery_level, 64);
+    for (const [level, when] of [[101, 1793000000], [-1, 1793000000], [6.5, 1793000000], ["64", 1793000000], [64, null], [null, 1793000000]]) {
+      const invalid = structuredClone(backup);
+      (invalid.sections.scales[0] as any).battery_level = level;
+      (invalid.sections.scales[0] as any).battery_at = when;
+      await assert.rejects(stageBackup(store.asD1(), JSON.stringify(invalid), "admin"), /Invalid scale battery level/);
+    }
+    for (const legacy of [false, true]) {
+      const copy = structuredClone(backup);
+      if (legacy) {
+        delete copy.sections.scales[0].battery_level;
+        delete copy.sections.scales[0].battery_at;
+      }
+      const stage = await stageBackup(store.asD1(), JSON.stringify(copy), "admin");
+      await commitBackup(store.asD1(), stage.id, stage.digest, "admin", "replace", false);
+      const row = (await store.prepare("SELECT battery_level FROM scales WHERE id=7").first<any>())!;
+      assert.equal(row.battery_level, legacy ? null : 64);
+    }
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
