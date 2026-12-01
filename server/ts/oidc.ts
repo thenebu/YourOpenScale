@@ -26,6 +26,8 @@ export type OidcConfig = {
   localLogin: boolean;
   /** Shown on the sign-in button. */
   providerName: string;
+  /** Requested scopes; providers ignore unknown ones (OIDC Core 3.1.2.1). */
+  scopes?: string;
   /** Test hook; defaults to the global fetch. */
   fetch?: typeof fetch;
 };
@@ -70,6 +72,7 @@ export function oidcConfigFromEnv(env: object): OidcConfig | undefined {
     allowedGroup: text("OIDC_ALLOWED_GROUP"),
     localLogin: text("YOW_LOCAL_LOGIN") === "1",
     providerName: text("OIDC_PROVIDER_NAME") ?? "Authentik",
+    scopes: text("OIDC_SCOPES"),
   };
 }
 
@@ -146,7 +149,9 @@ export async function startLogin(config: OidcConfig, origin: string): Promise<Re
     response_type: "code",
     client_id: config.clientId,
     redirect_uri: redirectUri(origin),
-    scope: "openid profile email",
+    // Authentik delivers the groups claim through its own "groups" scope when
+    // that mapping is attached; other providers ignore the unknown scope.
+    scope: config.scopes ?? "openid profile email groups",
     state,
     nonce,
     code_challenge: await challengeOf(verifier),

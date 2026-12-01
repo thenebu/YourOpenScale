@@ -99,7 +99,7 @@ async function harness(options: Partial<OidcConfig> = {}) {
     const authorize = new URL(start.headers.get("Location")!);
     assert.equal(authorize.origin + authorize.pathname, "https://idp.test/application/o/authorize/");
     assert.equal(authorize.searchParams.get("code_challenge_method"), "S256");
-    assert.equal(authorize.searchParams.get("scope"), "openid profile email");
+    assert.equal(authorize.searchParams.get("scope"), "openid profile email groups");
     const flowCookie = cookieOf(start, "yow_oidc");
     assert.ok(flowCookie);
     assert.match(start.headers.getSetCookie()[0], /HttpOnly; SameSite=Lax; Path=\/login\/oidc; Max-Age=600/);

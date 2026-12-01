@@ -28,8 +28,9 @@ profiles on a shared scale.
    - Redirect URIs: `https://<your-yos-host>/login/oidc/callback` (strict)
    - Signing key: choose a certificate (RS256). Without one Authentik signs with
      the client secret (HS256); YourOpenScale accepts both.
-   - Scopes: keep `openid`, `email`, `profile`. Authentik's default `profile`
-     mapping includes the `groups` claim.
+   - Scopes: `openid`, `email`, `profile`, and a `groups` scope mapping
+     (`return {"groups": [g.name for g in request.user.all_groups()]}`).
+     YourOpenScale requests the scope `groups`.
 2. **Applications → Create**, slug for example `yos`, provider from step 1.
 3. Groups: create `yos-admins` for the people who manage scales and firmware.
    Optionally create `yos-users` and bind it to the application, or set
@@ -48,6 +49,7 @@ slash, exactly as shown in the provider overview as "OpenID Configuration Issuer
 | `OIDC_ADMIN_GROUP` | no | Members are admins. Checked at every sign-in, so removing someone from the group takes effect at their next sign-in, and the admin flag is read live for every request |
 | `OIDC_ALLOWED_GROUP` | no | Only members may sign in |
 | `OIDC_PROVIDER_NAME` | no | Button label, default `Authentik` |
+| `OIDC_SCOPES` | no | Requested scopes, default `openid profile email groups` |
 | `YOW_LOCAL_LOGIN` | no | `1` keeps the old admin password as emergency access to account 1 |
 | `YOW_LEGACY_SYNC_PASSWORD` | no | `0` turns off the household Sync API password; only personal tokens work |
 
@@ -79,4 +81,5 @@ Accounts are matched by issuer and subject (`sub`), never by e-mail address.
 - **"Token exchange failed (401)"**: wrong client secret, or the redirect URI in
   Authentik differs from `https://<host>/login/oidc/callback`.
 - **Admins do not get the admin pages**: the ID token has no `groups` claim.
-  Check the `profile` scope mapping of the provider.
+  Attach the `groups` scope mapping to the provider (or set `OIDC_SCOPES` to
+  the scope your provider uses for groups).
