@@ -71,3 +71,21 @@
   border-color: transparent;
   color: var(--color-accent-soft-text);
 }
+
+/* Scale battery: badge with a proportional fill, dashboard strip */
+.battery-badge { gap: 6px; font-variant-numeric: tabular-nums; }
+.battery-badge .battery-icon { flex: none; }
+.battery-row .battery-when { display: block; margin-top: 2px; }
+.battery-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.battery-item, .battery-item:hover { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-text-muted); text-decoration: none; border-bottom: 0; background-image: none; }
+.battery-strip { margin-top: calc(-1 * var(--space-2)); }
+.battery-item:hover .battery-scale { color: var(--color-text); text-decoration: underline; }
+.battery-low { color: var(--color-bad); font-weight: 600; }

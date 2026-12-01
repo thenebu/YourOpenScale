@@ -6,11 +6,14 @@ import { escapeHtml as e } from "../ui.ts";
 import { badge, buttonLink, delta, emptyState, link, pageHeader, stat, type DeltaData } from "./components.ts";
 import { icon } from "./icons.ts";
 import { miniTrend } from "./spark.ts";
+import { batteryStrip, type BatteryScale } from "./battery.ts";
 
 const STALE_DAYS = 7;
 
 export type DashboardContext = {
   now: number;
+  /** Scales with their last reported battery level (strip under the header). */
+  scales?: BatteryScale[];
   lastWeighIn: number | null;
   /** IANA zone for dates and times; UTC when omitted. */
   zone?: string | null;
@@ -134,13 +137,13 @@ export function dashboardView(summaries: DashboardSummary[], ctx: DashboardConte
     actionsHtml: buttonLink("/readings", t("nav.readings"), { variant: "ghost", size: "sm" }),
   });
   if (!summaries.length) {
-    return `${header}${emptyState({
+    return `${header}${batteryStrip(ctx.scales ?? [])}${emptyState({
       icon: "scale",
       title: t("dash.addFirst"),
       body: t("dash.addFirstBody"),
       action: `${buttonLink("/users", t("dash.addFirst"))} ${buttonLink("/firmware", t("dash.connectScale"), { variant: "secondary" })}`,
     })}`;
   }
-  return `${header}<div class="user-cards">${summaries.map((s) => userCard(s, zone)).join("")}</div>`;
+  return `${header}${batteryStrip(ctx.scales ?? [])}<div class="user-cards">${summaries.map((s) => userCard(s, zone)).join("")}</div>`;
 }
 

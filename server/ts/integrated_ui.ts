@@ -6,6 +6,7 @@ import { escapeHtml as e, hidden, timeLabel } from "./ui.ts";
 import { WEB_APP_VERSION } from "./version.ts";
 import { icon } from "./views/icons.ts";
 import { buttonLink, kv, pageHeader, raw } from "./views/components.ts";
+import { LOW_BATTERY, batteryBadge } from "./views/battery.ts";
 type Row = Record<string, any>;
 
 export function timeZoneSelect(name: string, value = "", id = ""): string {
@@ -97,6 +98,13 @@ function firmwareRow(s: Row): string {
     : t("sc.noFirmwareSeen");
   return `<tr><th>${e(t("fw.firmware"))} <span class="info-tip" tabindex="0" role="note" aria-label="${e(t("sc.firmwareConfirmation"))}" aria-describedby="firmware-time-${e(s.id)}"><span aria-hidden="true">ⓘ</span><span role="tooltip" id="firmware-time-${e(s.id)}">${e(hint)}</span></span></th><td>${known ? `v${e(s.firmware_version)}` : e(t("sc.notYetConfirmed"))}</td></tr>`;
 }
+function batteryRow(s: Row): string {
+  if (s.battery_level == null) return `<tr><th>${e(t("battery.title"))}</th><td><span class="muted">${e(t("battery.notReported"))}</span></td></tr>`;
+  const level = Number(s.battery_level);
+  const low = level <= LOW_BATTERY ? ` <span class="badge badge-bad">${e(t("battery.replace"))}</span>` : "";
+  const when = s.battery_at ? `<span class="hint battery-when">${e(t("battery.reported", { when: timeLabel(s.battery_at) }))}</span>` : "";
+  return `<tr class="battery-row"><th>${e(t("battery.title"))}</th><td>${batteryBadge(level)}${low}${when}</td></tr>`;
+}
 export function scalesWorkspace(
   scales: Row[],
   csrf: string,
@@ -114,7 +122,7 @@ export function scalesWorkspace(
         String(s.mac)
           .replace(/(..)(?=.)/g, "$1:")
           .toUpperCase(),
-      )}</code></td></tr>${firmwareRow(s)}<tr><th>${e(t("sc.secret"))}</th><td><button class="secret-reveal btn btn-ghost btn-sm" type="button" data-reveal-secret="scale-secret-${e(s.id)}" aria-expanded="false">${e(t("sc.reveal"))}</button><code id="scale-secret-${e(s.id)}" hidden>${e(s.secret)}</code></td></tr></tbody></table>
+      )}</code></td></tr>${firmwareRow(s)}${batteryRow(s)}<tr><th>${e(t("sc.secret"))}</th><td><button class="secret-reveal btn btn-ghost btn-sm" type="button" data-reveal-secret="scale-secret-${e(s.id)}" aria-expanded="false">${e(t("sc.reveal"))}</button><code id="scale-secret-${e(s.id)}" hidden>${e(s.secret)}</code></td></tr></tbody></table>
       <div class="card-footer"><button type="button" class="btn btn-secondary btn-sm" data-open-dialog="edit-device-${e(s.id)}">${e(t("sc.editSettings"))}</button></div></section>`,
             )
             .join("")

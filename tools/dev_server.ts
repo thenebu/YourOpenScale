@@ -50,7 +50,7 @@ cookie = done.headers.get("set-cookie")?.split(";")[0] ?? cookie;
 const d = env.DB;
 const now = Math.floor(Date.now() / 1000);
 const isoDay = (daysAgo: number) => new Date((now - daysAgo * 86400) * 1000).toISOString().slice(0, 10);
-await d.prepare("INSERT INTO scales(label,model,mac,secret,time_zone) VALUES('Bathroom','WBS13','00:24:e4:00:00:01','x','Europe/Berlin')").run();
+await d.prepare("INSERT INTO scales(label,model,mac,secret,time_zone,battery_level,battery_at) VALUES('Bathroom','WBS13','00:24:e4:00:00:01','x','Europe/Berlin',64,strftime('%s','now'))").run();
 await d
   .prepare(
     "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(1,'Alex','ALX',180,40,0,82,1,1),(2,'Sam','SAM',165,35,1,64,1,1),(3,'Kim','KIM',170,30,1,60,1,1)",

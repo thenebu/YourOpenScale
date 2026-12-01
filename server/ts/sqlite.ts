@@ -164,6 +164,17 @@ export class LocalSqlite {
         readFileSync(join(ROOT, "server/migrations/0012_accounts.sql"), "utf8"),
       );
     }
+    if (
+      !(
+        this.database.prepare("PRAGMA table_info(scales)").all() as Array<{
+          name: string;
+        }>
+      ).some((c) => c.name === "battery_level")
+    ) {
+      this.database.exec(
+        readFileSync(join(ROOT, "server/migrations/0013_battery_level.sql"), "utf8"),
+      );
+    }
   }
   private upgradeOlderDatabase(): void {
     const columns = (table: string): Set<string> =>

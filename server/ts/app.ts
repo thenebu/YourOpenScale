@@ -1515,7 +1515,7 @@ async function integratedApi(
     return json({
       devices: await rows(
         db,
-        "SELECT id,model,mac,label,last_session_at,settings_ready,time_zone,firmware_version,firmware_confirmed_at,firmware_source FROM scales ORDER BY id",
+        "SELECT id,model,mac,label,last_session_at,settings_ready,time_zone,firmware_version,firmware_confirmed_at,firmware_source,battery_level,battery_at FROM scales ORDER BY id",
       ),
     });
   if (path === "/api/config/time" && request.method === "GET") {

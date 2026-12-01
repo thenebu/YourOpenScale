@@ -11,6 +11,7 @@ import type { Agg, Goal, RangeKey, Reading, Unit } from "../analysis/types.ts";
 import { t } from "../i18n/index.ts";
 import { loadGoal, loadReadings, saveGoal } from "../data/readings_query.ts";
 import { dashboardView } from "../views/dashboard.ts";
+import type { BatteryScale } from "../views/battery.ts";
 import { overviewView } from "../views/overview.ts";
 import { accountUnit, findProfile, visibleProfiles, type Principal } from "../access.ts";
 import type { ForkCtx } from "./index.ts";
@@ -137,7 +138,10 @@ async function dashboard(ctx: ForkCtx): Promise<Response> {
       .first<{ time_zone: string }>();
     zone = scale?.time_zone ?? null;
   }
-  const body = dashboardView(summaries.map((s) => s.summary), { now, lastWeighIn, zone });
+  const scales = (await ctx.db
+    .prepare("SELECT id,label,battery_level,battery_at FROM scales ORDER BY label,id")
+    .all<BatteryScale>()).results ?? [];
+  const body = dashboardView(summaries.map((s) => s.summary), { now, lastWeighIn, zone, scales });
   return ctx.page(t("page.dashboard"), body, "/", { entries: ["app"] });
 }
 
