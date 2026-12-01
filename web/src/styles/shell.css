@@ -305,7 +305,7 @@
 .site-footer .segmented {
   margin-inline-start: auto;
 }
-.site-footer > span {
+.site-footer > .site-footer-brand {
   margin-inline-end: var(--space-2);
 }
 .site-footer .segmented > a {

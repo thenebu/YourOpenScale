@@ -193,7 +193,7 @@ test("upload, review and import through the app is repeatable without duplicates
       .run();
     await db
       .prepare(
-        "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(5,'Uwe','UWE',191,40,0,90,1)",
+        "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(5,'Uwe','UWE',191,40,0,90,1,1)",
       )
       .run();
     const page = await (await call("/import/withings")).text();

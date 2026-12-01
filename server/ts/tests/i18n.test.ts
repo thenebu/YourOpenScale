@@ -151,8 +151,8 @@ async function populated() {
   csrf = await grab("/");
   h.setCsrf(csrf);
   const { db } = h;
-  await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(5,'Alex Ünï','ALX',180,40,0,80,1700000000)").run();
-  await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(6,'Sam','SAM',170,35,1,65,1700000000)").run();
+  await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(5,'Alex Ünï','ALX',180,40,0,80,1700000000,1)").run();
+  await db.prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(6,'Sam','SAM',170,35,1,65,1700000000,1)").run();
   await db.prepare("INSERT INTO scales(id,label,model,mac,secret,time_zone) VALUES(1,'Bath','WBS03','020000000003','0123456789abcdef','Europe/Berlin')").run();
   const now = Math.floor(Date.now() / 1000);
   const insert = db.prepare(

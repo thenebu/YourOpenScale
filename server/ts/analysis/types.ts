@@ -71,7 +71,7 @@ export type Histogram = { bins: { from: number; to: number; count: number }[]; m
 export type YearSeries = { year: number; points: { doy: number; v: number }[] };
 export type PeriodComparison = { id: "week" | "month" | "yoy30" | "ytd"; label: string;
   a: { from: number; to: number; mean: number; n: number }; b: { from: number; to: number; mean: number; n: number }; delta: number };
-export type RecordItem = { id: "lowest" | "highest" | "low12m" | "drop7" | "gain7" | "bestMonth" | "longestStreak" | "sinceStart";
+export type RecordItem = { id: "lowest" | "highest" | "low12m" | "high12m" | "drop7" | "gain7" | "bestMonth" | "longestStreak" | "sinceStart";
   label: string; value: number | null; t: number | null; detail: string };
 export type Streaks = { current: number; longest: { days: number; from: string; to: string } | null };
 export type QualityReport = {

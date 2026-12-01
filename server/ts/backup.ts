@@ -440,6 +440,7 @@ export async function commitBackup(
       "measure_attempts",
       "measure_rejections",
       "scales",
+      "profile_shares",
       "users",
     ])
       statements.push(db.prepare(`DELETE FROM ${table}`));
@@ -499,6 +500,11 @@ export async function commitBackup(
         .bind(id),
     );
   }
+  // Backups carry no accounts. The web backup is only offered in the
+  // single-household mode, where every profile belongs to account 1.
+  statements.push(
+    db.prepare("UPDATE users SET account_id=1 WHERE account_id IS NULL"),
+  );
   if (restoreAccess) {
     statements.push(
       db.prepare(

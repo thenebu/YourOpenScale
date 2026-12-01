@@ -43,6 +43,13 @@ Read the first-run bootstrap token with `docker logs yourownweigh`, open your
 dashboard URL and set an admin password. To migrate an instance, drop its DB in
 `data/yow.sqlite3` before the first start (and chown it to uid 1000).
 
+## Single sign-on (Authentik)
+
+Set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` in `.env` (see
+`.env.example`) to sign in through Authentik instead of the admin password. Every
+account then sees only its own profiles; the admin group manages scales and
+firmware. Setup: [docs/oidc-authentik.md](../docs/oidc-authentik.md).
+
 ## Reverse proxy
 
 Forward your subdomain to `127.0.0.1:8080`, preserving the `Host` header (it

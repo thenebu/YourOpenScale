@@ -230,18 +230,22 @@ const BMI_TONE: Record<Exclude<BmiCategory, null>, "info" | "good" | "warn" | "b
 };
 const bmiLabel = (c: Exclude<BmiCategory, null>): string => t(`ov.bmi.${c}`);
 
+function summaryList(items: string[]): string {
+  if (!items.length) return "";
+  return `<div class="card summary-card"><ul class="summary-list">${items.map((s) => `<li>${e(s)}</li>`).join("")}</ul></div>`;
+}
+
 function summarySection(a: UserAnalysis): string {
   const w = a.weight;
   const unit = a.unit;
   const tiles: string[] = [];
   if (w?.stats) {
     const trendNow = w.stats.trendLatest ?? w.stats.latest.v;
-    tiles.push(stat({ label: t("ov.trendWeight"), value: formatMass(trendNow, unit, { decimals: 1 }), rawValue: trendNow }));
-    if (w.stats.changeTrend !== null)
-      tiles.push(stat({
-        label: t("ov.changeIn", { range: rangeLabel(a) }), value: formatDelta(Math.round(w.stats.changeTrend * 10) / 10, 1, unit),
-        rawValue: w.stats.changeTrend,
-      }));
+    const ch = w.stats.changeTrend !== null ? Math.round(w.stats.changeTrend * 10) / 10 : null;
+    tiles.push(stat({
+      label: t("ov.trendWeight"), value: formatMass(trendNow, unit, { decimals: 1 }), rawValue: trendNow, hero: true,
+      delta: ch === null ? undefined : { text: formatDelta(ch, 1, unit), direction: ch > 0 ? "up" : ch < 0 ? "down" : "flat", ref: rangeLabel(a) },
+    }));
     const [rateNum, ...rateUnit] = (w.rate ? formatRate(w.rate.perWeek, unit) : "–").split(" ");
     tiles.push(stat({
       label: t("ov.rate28"), value: rateNum, unit: rateUnit.join(" ") || undefined, rawValue: w.rate?.perWeek ?? null,
@@ -265,7 +269,7 @@ function summarySection(a: UserAnalysis): string {
   }));
   const body = a.habits.count === 0 && !w
     ? emptyState({ icon: "scale", title: t("ov.noWeighIns"), body: t("ov.noWeighInsBody") })
-    : `<div class="stat-grid">${tiles.join("")}</div>${a.summary.length ? `<p class="summary-text">${e(a.summary.join(" "))}</p>` : ""}`;
+    : `<div class="stat-grid">${tiles.join("")}</div>${summaryList(a.summary)}`;
   return section("summary", t("ov.sec.summary"), body);
 }
 
@@ -579,20 +583,41 @@ function recordsSection(a: UserAnalysis, ctx: OverviewCtx): string {
   const value = (r: RecordItem): string => {
     if (r.value === null) return "–";
     switch (r.id) {
-      case "lowest": case "highest": case "low12m": return formatMass(r.value, unit, { decimals: 1 });
+      case "lowest": case "highest": case "low12m": case "high12m": return formatMass(r.value, unit, { decimals: 1 });
       case "drop7": return formatDelta(-Math.round(r.value * 10) / 10, 1, unit);
       case "gain7": return formatDelta(Math.round(r.value * 10) / 10, 1, unit);
       case "longestStreak": return days(r.value);
       default: return formatDelta(Math.round(r.value * 10) / 10, 1, unit);
     }
   };
-  const items = a.records.map((r) => {
-    const when = r.t !== null && r.value !== null
-      ? `<a href="${e(recordHref(base, ctx.query, r.t))}" title="${e(t("ov.recordTitle"))}">${e(r.detail)}</a>`
-      : `<span class="muted">${e(r.detail)}</span>`;
-    return `<div class="record"><dt>${e(r.label)}</dt><dd><data class="record-value" value="${e(r.value ?? "")}">${e(value(r))}</data><span class="record-when">${when}</span></dd></div>`;
+  const whenOf = (r: RecordItem): string => r.t !== null && r.value !== null
+    ? `<a href="${e(recordHref(base, ctx.query, r.t))}" title="${e(t("ov.recordTitle"))}">${e(r.detail)}</a>`
+    : `<span class="muted">${e(r.detail)}</span>`;
+  // Lower weight reads as good (green, down), higher as bad (red, up).
+  const tone = (r: RecordItem): "good" | "bad" | "neutral" => {
+    if (r.value === null) return "neutral";
+    switch (r.id) {
+      case "lowest": case "low12m": case "drop7": return "good";
+      case "highest": case "high12m": case "gain7": return "bad";
+      case "bestMonth": case "sinceStart": return r.value < 0 ? "good" : r.value > 0 ? "bad" : "neutral";
+      default: return "neutral";
+    }
+  };
+  const icons = {
+    good: "M8 13 3 7h3V3h4v4h3z",
+    bad: "M8 3l5 6h-3v4H6V9H3z",
+    neutral: "M4 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
+  };
+  const short: Partial<Record<RecordItem["id"], string>> = {
+    low12m: t("ov.recLow12m"), high12m: t("ov.recHigh12m"), lowest: t("ov.recLowAll"), highest: t("ov.recHighAll"),
+  };
+  const order: RecordItem["id"][] = ["low12m", "high12m", "lowest", "highest", "drop7", "gain7", "bestMonth", "sinceStart", "longestStreak"];
+  const byId = new Map(a.records.map((r) => [r.id, r]));
+  const tiles = order.map((id) => byId.get(id)).filter((r): r is RecordItem => !!r).map((r) => {
+    const k = tone(r);
+    return `<li class="rec rec-${k}"><p class="rec-head"><span class="rec-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="${icons[k]}" fill="currentColor"/></svg></span><span class="rec-label">${e(short[r.id] ?? r.label)}</span></p><data class="rec-value" value="${e(r.value ?? "")}">${e(value(r))}</data><span class="rec-when">${whenOf(r)}</span></li>`;
   });
-  return section("records", t("ov.sec.records"), `<div class="card"><dl class="records-list">${items.join("")}</dl></div>`);
+  return section("records", t("ov.sec.records"), `<ul class="records-grid">${tiles.join("")}</ul>`);
 }
 
 function qualitySection(a: UserAnalysis): string {

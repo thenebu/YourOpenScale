@@ -93,6 +93,8 @@ export function stat(opts: {
   unit?: string;
   delta?: DeltaData;
   size?: "lg" | "sm";
+  /** Wider, emphasised tile for the primary figure. */
+  hero?: boolean;
   href?: string;
   /** Trusted HTML (for example a sparkline SVG). */
   extra?: string;
@@ -103,7 +105,7 @@ export function stat(opts: {
     `<data class="stat-value" value="${e(raw)}">${e(opts.value)}${opts.unit ? `<span class="unit">${e(opts.unit)}</span>` : ""}</data>` +
     (opts.delta ? delta(opts.delta) : "") +
     (opts.extra ?? "");
-  const c = cls("stat", opts.size === "sm" && "stat-sm", opts.href && "card-link");
+  const c = cls("stat", opts.size === "sm" && "stat-sm", opts.hero && "stat-hero", opts.href && "card-link");
   return opts.href ? `<a class="${c}" href="${e(opts.href)}">${inner}</a>` : `<div class="${c}">${inner}</div>`;
 }
 

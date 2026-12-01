@@ -27,7 +27,7 @@ test("roster overlays use metres and preserve people skipped during import", asy
       .run();
     await db
       .prepare(
-        "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(101,'Edited','EDT',181,30,0,75,1)",
+        "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,account_id) VALUES(101,'Edited','EDT',181,30,0,75,1,1)",
       )
       .run();
     await db

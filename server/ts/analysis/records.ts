@@ -9,30 +9,41 @@ import type { DayPoint, RecordItem, Streaks, TrendPoint } from "./types.ts";
 const DAY = 86400;
 const when = (t: number) => formatDate(t, "UTC", "medium");
 
-/** Values are kg (or kg change); all history, independent of the chart range. */
+/** Values are kg (or kg change); all history, independent of the chart range.
+ * `extremeDays` (default `daily`) feeds lowest/highest; pass an unfiltered series so the morning-only view cannot hide a record. */
 export function records(
   daily: DayPoint[],
   trend: TrendPoint[],
   streak: Streaks,
   now: number,
+  extremeDays?: DayPoint[],
 ): RecordItem[] {
   const none = (id: RecordItem["id"], label: string, detail = tr("an.rec.notEnough")): RecordItem =>
     ({ id, label, value: null, t: null, detail });
   const out: RecordItem[] = [];
 
-  let lo: DayPoint | null = null;
-  let hi: DayPoint | null = null;
-  let lo12: DayPoint | null = null;
-  for (const d of daily) {
-    if (!lo || d.v < lo.v) lo = d;
-    if (!hi || d.v > hi.v) hi = d;
-    if (d.t >= now - 365 * DAY && d.t <= now && (!lo12 || d.v < lo12.v)) lo12 = d;
+  // Extremes use every reading of a day (min/max), not just the day's first one:
+  // a lighter afternoon weigh-in is still the lowest weight ever measured.
+  const extremes = extremeDays ?? daily;
+  type Pick = { v: number; t: number };
+  let lo: Pick | null = null;
+  let hi: Pick | null = null;
+  let lo12: Pick | null = null;
+  let hi12: Pick | null = null;
+  for (const d of extremes) {
+    const t = dayNoonUtc(d.day);
+    if (!lo || d.min < lo.v) lo = { v: d.min, t };
+    if (!hi || d.max > hi.v) hi = { v: d.max, t };
+    if (d.t >= now - 365 * DAY && d.t <= now) {
+      if (!lo12 || d.min < lo12.v) lo12 = { v: d.min, t };
+      if (!hi12 || d.max > hi12.v) hi12 = { v: d.max, t };
+    }
   }
-  out.push(lo ? { id: "lowest", label: tr("an.rec.lowest"), value: lo.v, t: lo.t, detail: when(lo.t) } : none("lowest", tr("an.rec.lowest")));
-  out.push(hi ? { id: "highest", label: tr("an.rec.highest"), value: hi.v, t: hi.t, detail: when(hi.t) } : none("highest", tr("an.rec.highest")));
-  out.push(lo12
-    ? { id: "low12m", label: tr("an.rec.low12m"), value: lo12.v, t: lo12.t, detail: when(lo12.t) }
-    : none("low12m", tr("an.rec.low12m")));
+  const pick = (id: RecordItem["id"], p: Pick | null): RecordItem => {
+    const label = tr(`an.rec.${id}` as "an.rec.lowest");
+    return p ? { id, label, value: p.v, t: p.t, detail: when(p.t) } : none(id, label);
+  };
+  out.push(pick("lowest", lo), pick("highest", hi), pick("low12m", lo12), pick("high12m", hi12));
 
   let drop: { v: number; t: number } | null = null;
   let gain: { v: number; t: number } | null = null;
