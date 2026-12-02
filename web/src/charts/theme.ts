@@ -8,6 +8,8 @@ export type ChartTheme = {
   border: string; accent: string;
   grid: string; axis: string; raw: string; trend: string; band: string; goal: string;
   outlier: string; crosshair: string; compare: string;
+  /** Up to three overlapping series (violet, orange, green); more stay grey. */
+  series: [string, string, string];
   fat: string; lean: string; muscle: string; water: string; bone: string; hr: string;
   heat: [string, string, string, string, string];
   bmiUnder: string; bmiNormal: string; bmiOver: string; bmiObese: string;
@@ -22,8 +24,9 @@ const FALLBACK: Record<string, string> = {
   "--chart-grid": "#e6e8f1", "--chart-axis": "#5d6482", "--chart-raw": "#4a40c48c",
   "--chart-trend": "#4a40c4", "--chart-band": "#4a40c41f", "--chart-goal": "#9a5b00",
   "--chart-outlier": "#b3261e", "--chart-crosshair": "#4c5270", "--chart-compare": "#9aa0b8",
+  "--chart-series-1": "#4a40c4", "--chart-series-2": "#eb6834", "--chart-series-3": "#1baf7a",
   "--chart-fat": "#c4581b", "--chart-lean": "#2f6db5", "--chart-muscle": "#2f8f3a",
-  "--chart-water": "#2a9cc4", "--chart-bone": "#9a6bb5", "--chart-hr": "#b4487f",
+  "--chart-water": "#1a1d2e", "--chart-bone": "#9a6bb5", "--chart-hr": "#b4487f",
   "--chart-heat-0": "#eef0f6", "--chart-heat-1": "#c9c5f5", "--chart-heat-2": "#9d97ec",
   "--chart-heat-3": "#6d64d8", "--chart-heat-4": "#4a40c4",
   "--chart-bmi-under": "#e8f0fb", "--chart-bmi-normal": "#e2f4ea", "--chart-bmi-over": "#fff4e0",
@@ -41,6 +44,7 @@ export function readTheme(): ChartTheme {
     grid: v("--chart-grid"), axis: v("--chart-axis"), raw: v("--chart-raw"), trend: v("--chart-trend"),
     band: v("--chart-band"), goal: v("--chart-goal"), outlier: v("--chart-outlier"),
     crosshair: v("--chart-crosshair"), compare: v("--chart-compare"),
+    series: [v("--chart-series-1"), v("--chart-series-2"), v("--chart-series-3")],
     fat: v("--chart-fat"), lean: v("--chart-lean"), muscle: v("--chart-muscle"),
     water: v("--chart-water"), bone: v("--chart-bone"), hr: v("--chart-hr"),
     heat: [v("--chart-heat-0"), v("--chart-heat-1"), v("--chart-heat-2"), v("--chart-heat-3"), v("--chart-heat-4")],

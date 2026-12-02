@@ -40,10 +40,14 @@
   --chart-fat: #c4581b;
   --chart-lean: #2f6db5;
   --chart-muscle: #2f8f3a;
-  --chart-water: #2a9cc4;
+  --chart-water: var(--color-text); /* neutral ink: a blue line sat too close to lean mass */
   --chart-bone: #9a6bb5;
   --chart-hr: #b4487f;
   --chart-compare: #9aa0b8;
+  /* Series slots for overlapping lines (validated as a set, all pairs, light + dark): violet, orange, green. */
+  --chart-series-1: var(--chart-trend);
+  --chart-series-2: #eb6834;
+  --chart-series-3: #1baf7a;
   --chart-heat-0: #eef0f6;
   --chart-heat-1: #c9c5f5;
   --chart-heat-2: #9d97ec;
@@ -155,10 +159,13 @@
     --chart-fat: #f08a4b;
     --chart-lean: #7fb0f0;
     --chart-muscle: #6cc97a;
-    --chart-water: #6dc6e8;
+    --chart-water: var(--color-text); /* neutral ink: a blue line sat too close to lean mass */
     --chart-bone: #c49ae0;
     --chart-hr: #e58bb8;
     --chart-compare: #6a7194;
+    --chart-series-1: var(--chart-trend);
+    --chart-series-2: #d95926;
+    --chart-series-3: #199e70;
     --chart-heat-0: #1a1c2b;
     --chart-heat-1: #332f85;
     --chart-heat-2: #5750c8;
@@ -216,10 +223,13 @@
   --chart-fat: #f08a4b;
   --chart-lean: #7fb0f0;
   --chart-muscle: #6cc97a;
-  --chart-water: #6dc6e8;
+  --chart-water: var(--color-text); /* neutral ink: a blue line sat too close to lean mass */
   --chart-bone: #c49ae0;
   --chart-hr: #e58bb8;
   --chart-compare: #6a7194;
+  --chart-series-1: var(--chart-trend);
+  --chart-series-2: #d95926;
+  --chart-series-3: #199e70;
   --chart-heat-0: #1a1c2b;
   --chart-heat-1: #332f85;
   --chart-heat-2: #5750c8;

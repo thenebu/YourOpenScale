@@ -13,6 +13,8 @@ All notable changes to YourOpenScale are documented here. The format follows
 - Enlarge button on every chart (except the calendar): the chart fills the whole screen; closes with the button, Escape or the browser back button.
 
 ### Changed
+- Year-over-year chart: one smoothed trend line per year (daily values in the tooltip), long gaps break the line. Up to three years are drawn in validated series colours (violet, orange, green; the current year always violet), the rest thin and grey; the legend toggles years and remembers the choice. New tokens `--chart-series-1..3`.
+- Monthly composition: stack order fat, other lean, muscle, bone (bone next to lean failed colour-blind checks); the water line uses the text colour instead of a blue close to lean mass.
 - Records are compact tiles: 12-month and all-time low/high side by side, then the other records in the same style; green with a down arrow for lower weight, red with an up arrow for higher. New `high12m` record.
 - The footer version links to the YourOpenScale repository; GitHub links stay visible in the installed app.
 

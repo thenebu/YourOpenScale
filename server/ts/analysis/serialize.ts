@@ -13,7 +13,7 @@ export type DayTuple = [string, number, number, number, number, number, number?]
 export type TrendTuple = [number, number, number]; // [t, v, segment]
 export type BucketTuple = [string, number, number, number, number, number, number, number, number, number, number];
 export type CalendarTuple = [string, number]; // [day, readings]
-export type YearTuple = [number, number]; // [dayOfYear, v]
+export type YearTuple = [number, number] | [number, number, number | null, number]; // [dayOfYear, v] or [dayOfYear, v, trend, segment]
 
 export type WireMetric = Omit<MetricAnalysis, "lod" | "trend" | "compare"> & {
   lod: { raw: RawTuple[] | null; daily: DayTuple[]; weekly: BucketTuple[]; monthly: BucketTuple[] };
@@ -135,7 +135,7 @@ export function serializeAnalysis(a: UserAnalysis): WireUserAnalysis {
     patterns: {
       ...round({ ...a.patterns, years: undefined }),
       years: a.patterns.years
-        ? a.patterns.years.map((y) => ({ year: y.year, points: y.points.map((p): YearTuple => [p.doy, r3(p.v)]) }))
+        ? a.patterns.years.map((y) => ({ year: y.year, points: y.points.map((p): YearTuple => (p.tr === undefined ? [p.doy, r3(p.v)] : [p.doy, r3(p.v), p.tr === null ? null : r3(p.tr), p.seg ?? 0])) }))
         : null,
     },
   } as WireUserAnalysis;

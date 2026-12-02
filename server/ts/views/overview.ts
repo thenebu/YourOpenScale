@@ -408,9 +408,9 @@ function compositionSection(a: UserAnalysis): string {
       island: "composition-bars", height: 220,
       legendHtml: legend([
         { label: t("ov.leg.fat"), kind: "box", color: "var(--chart-fat)" },
+        { label: t("ov.leg.otherLean"), kind: "box", color: "var(--chart-lean)" },
         { label: t("ov.leg.muscle"), kind: "box", color: "var(--chart-muscle)" },
         { label: t("ov.leg.bone"), kind: "box", color: "var(--chart-bone)" },
-        { label: t("ov.leg.otherLean"), kind: "box", color: "var(--chart-lean)" },
         { label: t("ov.leg.waterLine"), kind: "dash", color: "var(--chart-water)" },
       ]),
       tableHtml: dataTable([t("ov.th.month"), t("ov.leg.fat"), t("ov.leg.muscle"), t("ov.leg.bone"), t("ov.leg.otherLean"), t("ov.water")], rows, { numericCols: [1, 2, 3, 4, 5], caption: t("ov.monthlyCaption") }),
@@ -561,10 +561,10 @@ function patternsSection(a: UserAnalysis): string {
       id: "chart-years", title: t("ov.yearsTitle"), unitLabel: unitText(unit),
       summary: t("ov.yearsSummary", { years: t("ov.years", { n: years.length }) }),
       island: "years", height: 200,
-      legendHtml: legend([
-        { label: t("ov.leg.currentYear"), kind: "line", color: "var(--color-accent)" },
-        { label: t("ov.leg.earlierYears"), kind: "line", color: "var(--chart-compare)" },
-      ]),
+      // Default colouring (newest three years); the island turns this into toggle buttons.
+      legendHtml: legend(
+        [...years].reverse().map((y, i) => ({ label: String(y.year), kind: "line" as const, color: i < 3 ? `var(--chart-series-${i + 1})` : "var(--chart-compare)" })),
+      ),
       tableHtml: dataTable([t("ov.th.year"), t("ov.th.daysWithData"), t("ov.th.meanWeight")], rows, { numericCols: [1, 2], caption: t("ov.yearsCaption") }),
     }, { attrs: { "data-type": "1" } })}</div>`);
   }
