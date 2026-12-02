@@ -92,7 +92,7 @@ export type ChartSpec = {
   className?: string;
 };
 
-export function setupChart(el: HTMLElement, spec: ChartSpec): Mounted & { chart: ECharts } {
+export function setupChart(el: HTMLElement, spec: ChartSpec): Mounted & { chart: ECharts; refresh: () => void } {
   let theme = readTheme();
   let reduced = prefersReducedMotion();
   let cursor = -1;
@@ -163,6 +163,8 @@ export function setupChart(el: HTMLElement, spec: ChartSpec): Mounted & { chart:
   });
   return {
     chart,
+    /** Rebuilds the option, e.g. after the chart's own state changed. */
+    refresh: apply,
     dispose: () => {
       stopTheme();
       ro?.disconnect();

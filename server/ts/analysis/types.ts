@@ -68,7 +68,8 @@ export type CompositionAnalysis = {
 export type WeekdayEffect = { weekday: number; label: string; mean: number; se: number; n: number };
 export type TimeOfDayEffect = { slot: "night" | "morning" | "midday" | "evening"; hours: [number, number]; mean: number; se: number; n: number };
 export type Histogram = { bins: { from: number; to: number; count: number }[]; mean: number; median: number; p10: number; p90: number; current: number | null };
-export type YearSeries = { year: number; points: { doy: number; v: number }[] };
+/** tr: trend value that day (null without a trend); seg: trend segment (a new one after a long gap). */
+export type YearSeries = { year: number; points: { doy: number; v: number; tr?: number | null; seg?: number }[] };
 export type PeriodComparison = { id: "week" | "month" | "yoy30" | "ytd"; label: string;
   a: { from: number; to: number; mean: number; n: number }; b: { from: number; to: number; mean: number; n: number }; delta: number };
 export type RecordItem = { id: "lowest" | "highest" | "low12m" | "high12m" | "drop7" | "gain7" | "bestMonth" | "longestStreak" | "sinceStart";

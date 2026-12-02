@@ -135,10 +135,11 @@ export function mountCompositionBars(el: HTMLElement, months: MonthlyComposition
   const short = (m: MonthlyComposition) =>
     new Intl.DateTimeFormat(tag(), { month: "short", year: "2-digit", timeZone: "UTC" }).format(new Date(m.t * 1000)).replace(/ (\d\d)$/, " ’$1");
   const parts = [
+    // Stack order keeps validated neighbours apart: bone (violet) next to lean (blue) fails colour-blind checks.
     { key: "fat", name: i18n("chart.fat"), color: "fat" },
+    { key: "otherLean", name: i18n("chart.otherLean"), color: "lean" },
     { key: "muscle", name: i18n("chart.muscle"), color: "muscle" },
     { key: "bone", name: i18n("chart.bone"), color: "bone" },
-    { key: "otherLean", name: i18n("chart.otherLean"), color: "lean" },
   ] as const;
   const tip = (i: number): Tip => {
     const m = months[i];

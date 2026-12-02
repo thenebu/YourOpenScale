@@ -159,3 +159,28 @@ html.chart-expanded { overflow: hidden; }
 @media (max-height: 500px) {
   .chart-card--expanded > .chart-summary { display: none; }
 }
+
+/* Year overlay legend (web/src/charts/years.ts): one toggle per year; the swatch shows its colour or grey. */
+.chart-legend--years { gap: 6px; }
+.chart-legend--years .year-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill, 999px);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.chart-legend--years .year-toggle[aria-pressed="true"] {
+  border-color: var(--swatch);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.chart-legend--years .year-toggle[aria-disabled="true"] { cursor: default; }
+.chart-legend--years .year-toggle:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: 2px; }
+.chart-legend--years .year-toggle .swatch { background: var(--swatch); }

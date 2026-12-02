@@ -5,7 +5,7 @@ import { mean, median, quantile, sd, centredBaseline } from "./stats.ts";
 import { addDays, dayNoonUtc, daysBetween, localTime, weekdayOf } from "./time.ts";
 import type {
   DayPoint, Histogram, MetricSpec, PeriodComparison, Point, Reading, TimeOfDayEffect,
-  Unit, WeekdayEffect, YearSeries,
+  TrendPoint, Unit, WeekdayEffect, YearSeries,
 } from "./types.ts";
 
 const WEEKDAYS = ["wd.0", "wd.1", "wd.2", "wd.3", "wd.4", "wd.5", "wd.6"] as const;
@@ -173,15 +173,21 @@ export function compareSeries(
   return out.sort((a, b) => a.t - b.t);
 }
 
-/** One series per calendar year by day of year; null with fewer than two years of data. */
-export function yearOverlay(daily: DayPoint[]): YearSeries[] | null {
-  const years = new Map<number, { doy: number; v: number }[]>();
+/**
+ * One series per calendar year by day of year; null with fewer than two years of data.
+ * With the metric's trend (one point per daily value, same t) each point also carries the trend value and segment.
+ */
+export function yearOverlay(daily: DayPoint[], trend?: TrendPoint[]): YearSeries[] | null {
+  const byT = new Map((trend ?? []).map((p) => [p.t, p]));
+  const years = new Map<number, YearSeries["points"]>();
   for (const d of daily) {
     const year = Number(d.day.slice(0, 4));
     const doy = daysBetween(`${year}-01-01`, d.day) + 1;
+    const tp = trend ? byT.get(d.t) : undefined;
+    const point = trend ? { doy, v: d.v, tr: tp ? tp.v : null, seg: tp ? tp.segment : 0 } : { doy, v: d.v };
     const list = years.get(year);
-    if (list) list.push({ doy, v: d.v });
-    else years.set(year, [{ doy, v: d.v }]);
+    if (list) list.push(point);
+    else years.set(year, [point]);
   }
   if (years.size < 2) return null;
   return [...years.keys()].sort((a, b) => a - b).map((year) => ({ year, points: years.get(year)! }));

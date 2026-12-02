@@ -131,6 +131,18 @@ test("yearOverlay groups by year and day of year", () => {
   assert.deepEqual(y[1].points, [{ doy: 60, v: 78 }, { doy: 61, v: 77 }]);
 });
 
+test("yearOverlay carries the trend value and segment of each day", () => {
+  const d = [dp("2023-06-01", 80), dp("2023-12-31", 79), dp("2024-01-01", 78), dp("2024-03-01", 77)];
+  const trend = [
+    { t: d[0].t, v: 80.2, segment: 0 },
+    { t: d[1].t, v: 79.1, segment: 1 },
+    { t: d[2].t, v: 78.9, segment: 1 },
+  ];
+  const y = yearOverlay(d, trend)!;
+  assert.deepEqual(y[0].points, [{ doy: 152, v: 80, tr: 80.2, seg: 0 }, { doy: 365, v: 79, tr: 79.1, seg: 1 }]);
+  assert.deepEqual(y[1].points, [{ doy: 1, v: 78, tr: 78.9, seg: 1 }, { doy: 61, v: 77, tr: null, seg: 0 }]);
+});
+
 test("correlation needs n >= 30 and |r| >= 0.3", () => {
   const xs = Array.from({ length: 40 }, (_, i) => i);
   const ys = xs.map((x) => 2 * x + 1);

@@ -353,7 +353,7 @@ export function buildUserAnalysis(input: AnalysisInput): UserAnalysis {
     weekday: weightS ? weekdayEffect(dailyVis) : null,
     timeOfDay: weightS ? timeOfDayEffect(inRangeWeighings, dailyVis, 1) : null,
     histogram: weightS ? histogram(dailyVis, weightS.spec, unit, trendNow) : null,
-    years: weightS ? yearOverlay(weightS.daily) : null,
+    years: weightS ? yearOverlay(weightS.daily, weightS.trend) : null,
   };
 
   const recs = weightS

@@ -288,3 +288,28 @@ test("enlarge button lays a chart over the viewport and Escape / back close it",
   await expect(page).toHaveURL(/\/users\/1\/overview\?range=all/);
   await expect(page.locator("#chart-calendar .chart-expand")).toHaveCount(0);
 });
+
+test("year legend toggles a year between colour and grey and remembers it", async ({ page }) => {
+  await page.goto(`${OVERVIEW}?range=all`);
+  await page.waitForLoadState("networkidle");
+  await page.locator("#chart-years").scrollIntoViewIfNeeded();
+  await mounted(page, "chart-years");
+  const legend = page.locator("#chart-years .chart-legend--years");
+  const newest = legend.locator(".year-toggle").first();
+  await expect(newest).toHaveAttribute("aria-pressed", "true");
+  await expect(newest).toHaveAttribute("aria-disabled", "true");
+  const older = legend.locator(".year-toggle").nth(1);
+  await expect(older).toHaveAttribute("aria-pressed", "true");
+  await older.click();
+  await expect(older).toHaveAttribute("aria-pressed", "false");
+  await newest.dispatchEvent("click");
+  await expect(newest).toHaveAttribute("aria-pressed", "true");
+
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await page.locator("#chart-years").scrollIntoViewIfNeeded();
+  await mounted(page, "chart-years");
+  await expect(page.locator("#chart-years .year-toggle").nth(1)).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#chart-years .year-toggle").nth(1).click();
+  await expect(page.locator("#chart-years .year-toggle").nth(1)).toHaveAttribute("aria-pressed", "true");
+});
