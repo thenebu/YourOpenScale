@@ -23,6 +23,7 @@ class ModelSpec:
     known_firmware: tuple[int, ...]
     hostname_limit: int
     display: str  # human name used by the simulator
+    classic_ota: bool = False  # dual-mode model that updates over Classic
 
 
 MODELS: dict[str, ModelSpec] = {
@@ -38,6 +39,7 @@ MODELS: dict[str, ModelSpec] = {
         known_firmware=(1651, 100),
         hostname_limit=48,
         display="Body+",
+        classic_ota=True,
     ),
     "WBS06": ModelSpec(
         transport="ble",
@@ -51,6 +53,7 @@ MODELS: dict[str, ModelSpec] = {
         known_firmware=(551, 1181, 123, 124, 125, 126, 127),
         hostname_limit=48,
         display="Body",
+        classic_ota=True,
     ),
     "WBS13": ModelSpec(
         transport="ble",
@@ -114,8 +117,8 @@ def spec(model: str) -> ModelSpec:
 def classic_model_for(bootloader: int, name: str) -> str | None:
     """Classic model whose probe identity matches, for scan-time normalization."""
     for model, s in MODELS.items():
-        # WBS06 is dual-mode. Its stock v551 update uses Classic; the session
-        # checks the hardware and firmware before enabling that route.
-        if (s.transport == "classic" or model == "WBS06") and s.bootloader == bootloader and s.name.search(name):
+        # Dual-mode models with classic_ota can also connect over Classic; the
+        # session checks hardware and firmware before enabling that route.
+        if (s.transport == "classic" or s.classic_ota) and s.bootloader == bootloader and s.name.search(name):
             return model
     return None
