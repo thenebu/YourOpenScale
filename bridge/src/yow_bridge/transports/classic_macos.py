@@ -9,6 +9,7 @@ from ..models.registry import MODELS
 import asyncio
 import ctypes
 import logging
+import platform
 import threading
 
 import IOBluetooth as BT
@@ -16,6 +17,10 @@ import objc
 from Foundation import NSDate, NSDefaultRunLoopMode, NSObject, NSRunLoop
 
 LOG = logging.getLogger("yow")
+
+# Objective-C's BOOL is a bool on Apple silicon but a signed char on Intel. PyObjC
+# refuses the delegate class if the signature doesn't match.
+BOOL = b"B" if platform.machine() == "arm64" else b"c"
 
 
 def received_bytes(data, length):
@@ -75,7 +80,7 @@ class Delegate(
         if self.owner.inquiry_callback(inquiry):
             self.owner.remember(device, discovered=True)
 
-    @objc.signature(b"v@:@iB")
+    @objc.signature(b"v@:@i" + BOOL)
     def deviceInquiryComplete_error_aborted_(self, inquiry, error, aborted):
         if self.owner.inquiry_callback(inquiry):
             self.owner.inquiry_error = error if not aborted else 0
