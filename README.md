@@ -71,11 +71,13 @@ Open the printed URL, enter the bootstrap token and set an admin password. For s
 
 **2. Start the bridge** on a computer near the scale:
 
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) once, then run the command shown on the **Firmware Bridge** page:
+
 ```sh
-python3.11 -m venv .venv
-.venv/bin/pip install ./bridge
-.venv/bin/yow-bridge
+uvx --refresh --from "https://github.com/thenebu/YourOpenScale/archive/refs/heads/main.zip#subdirectory=bridge" yow-bridge
 ```
+
+From a checkout, `python3.11 -m venv .venv && .venv/bin/pip install ./bridge && .venv/bin/yow-bridge` does the same.
 
 It asks for an invitation code. Create one in the web app under **Firmware Bridge → Generate Connection Invitation** and paste it in.
 
