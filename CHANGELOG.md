@@ -21,6 +21,11 @@ All notable changes to YourOpenScale are documented here. The format follows
 ### Fixed
 - Lowest/highest records use every reading of a day and ignore the morning-only filter, so a lighter afternoon weigh-in is no longer missed.
 - The synthetic dev server assigns its profiles to the admin account, so they are visible again.
+- A Body+ (WBS05) that was factory reset, or never set up with Withings, measures body composition again instead of weight only: every session now carries the setup settings `imt`, `f` and `g` (also for the WBS04), from the scale's stored capture or, without one, defaults with standard gravity. The weight can shift slightly once. Ported from upstream PR #85.
+- `tools/deploy.sh` retries the smoke check for about 30 seconds, so a proxy that briefly answers 404 after the restart no longer triggers a rollback.
+
+### Security
+- `ws` updated to 8.23.4 (CVE-2026-140009, memory exhaustion through ping floods).
 
 ## [1.3.0] - 2026-12-01
 
