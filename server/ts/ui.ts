@@ -1,4 +1,5 @@
 /** Small server-rendered views shared by the Worker and local Node entrypoint. */
+import { screenName, type ScreenChoice } from "./screens.ts";
 import { scaleModel } from "./models.ts";
 import { LOCALES, currentDatePrefs, currentLocale, intlTag, t, type Locale } from "./i18n/index.ts";
 import { formatDate, formatDateTime, formatMass } from "./analysis/format.ts";
@@ -340,10 +341,40 @@ export function userReadingsPage(
         : emptyState({ icon: "scale", title: nav.outliersOnly ? t("readings.noFlagged") : t("readings.noneForUser") })
     }`;
 }
+/** One person's screens on one scale: reorder by dragging the handle or with
+ * the arrows, show or hide by ticking the box (web/src/enhance/screens.ts moves
+ * the row between the lists). Checked boxes submit in display order. Without
+ * JavaScript the rows stay put and a save sorts them. */
+function screenOrder(scale: Row, choice: ScreenChoice): string {
+  const row = (id: number, checked: boolean) => {
+    const screen = screenName(id);
+    const move = (direction: "up" | "down") => {
+      const label = e(t(direction === "up" ? "users.screensMoveUp" : "users.screensMoveDown", { screen }));
+      return `<button type="button" class="btn btn-ghost btn-sm" data-move-screen="${direction}" title="${label}" aria-label="${label}">${direction === "up" ? "↑" : "↓"}</button>`;
+    };
+    return `<li><label><input type="checkbox" name="screens_${e(scale.id)}" value="${id}"${checked ? " checked" : ""} autocomplete="off"> ${e(screen)}</label><span class="screen-moves">${move("up")}${move("down")}<span class="screen-drag" data-drag-screen title="${e(t("users.screensDrag", { screen }))}" aria-hidden="true">≡</span></span></li>`;
+  };
+  // For a list starting with 2 the scale shows the weight, then BMI.
+  const first = t(choice.fixed === 2 ? "screen.weightBmi" : "screen.weight");
+  return `<details class="advanced-settings screen-order"><summary>${e(t("users.screensOn", { scale: String(scale.label ?? "") }))}</summary>
+    <p class="hint">${e(t("users.screensIntro"))}</p><input type="hidden" name="screens_scale" value="${e(scale.id)}">
+    <p class="screen-heading">${e(t("users.screensShown"))}</p>
+    <ol class="screen-list"><li class="screen-fixed"><label><input type="checkbox" checked disabled> ${e(first)}</label><span class="hint">${e(t("users.screensAlwaysFirst"))}</span></li>${choice.shown.map((id) => row(id, true)).join("")}</ol>
+    <div class="screen-more"${choice.hidden.length ? "" : " hidden"}><p class="screen-heading">${e(t("users.screensHidden"))}</p><ul class="screen-list">${choice.hidden.map((id) => row(id, false)).join("")}</ul></div>
+    ${scaleModel(scale.model)?.compositionNeedsScreen ? `<p class="notice">${e(t("users.screensCompositionHint"))}</p>` : ""}<p class="hint">${e(t("users.screensHint"))}</p></details>`;
+}
+/** Shown only when a scale uses the body type for its body-fat calculation. */
+function bodyTypeField(user: Row | null, scales: Row[]): string {
+  const names = scales.filter((s) => scaleModel(s.model)?.bodyTypes).map((s) => String(s.label ?? ""));
+  if (!names.length) return "";
+  const type = user?.body_type ?? "standard";
+  return `<div class="body-type"><label>${e(t("users.bodyType"))}<select name="body_type">${option("standard", t("users.bodyTypeStandard"), type)}${option("athlete", t("users.bodyTypeAthlete"), type)}</select></label><p class="hint">${e(t("users.bodyTypeHint", { scales: names.join(", ") }))}</p></div>`;
+}
 function userFields(
   user: Row | null,
   scales: Row[],
   members: Set<number>,
+  screens?: Map<number, ScreenChoice>,
 ): string {
   return `<div class="device-grid"><label>${e(t("users.name"))}<input name="name" value="${e(user?.name)}" required></label><label>${e(t("users.shortName"))}<input name="short_name" value="${e(user?.short_name)}" maxlength="3" required></label>
     <label>${e(t("users.heightCm"))}<input name="height_cm" type="number" step="1" value="${e(user?.height_cm)}" required></label>
@@ -351,7 +382,11 @@ function userFields(
     <label>${e(t("users.approxAge"))}<input name="age_years" type="number" step="0.1" value="${e(user?.age_years)}"></label>
     <label>${e(t("users.sex"))}<select name="sex">${option(0, t("common.male"), user?.sex ?? 0)}${option(1, t("common.female"), user?.sex ?? 0)}</select></label>
     <label>${e(t("users.recognitionWeight"))}<input name="reference_weight_kg" type="number" step="any" value="${e(user?.reference_weight_kg)}" title="${e(t("users.recognitionTitle"))}" required></label></div>
-    <fieldset><legend>${e(t("users.scales"))}</legend><div class="check-list">${scales.map((s) => `<label><input type="checkbox" name="scales" value="${e(s.id)}"${members.has(s.id) ? " checked" : ""}> ${e(s.label)}</label>`).join("")}</div></fieldset>`;
+    ${bodyTypeField(user, scales)}
+    <fieldset><legend>${e(t("users.scales"))}</legend><div class="check-list">${scales.map((s) => `<label><input type="checkbox" name="scales" value="${e(s.id)}"${members.has(s.id) ? " checked" : ""}> ${e(s.label)}</label>`).join("")}</div></fieldset>${scales
+      .filter((s) => members.has(s.id) && screens?.has(s.id))
+      .map((s) => screenOrder(s, screens!.get(s.id)!))
+      .join("")}`;
 }
 export function usersPage(
   users: Row[],
@@ -381,6 +416,8 @@ export function usersPage(
     accounts: { id: number; name: string; email: string | null }[];
     grantees: Map<number, { id: number; name: string }[]>;
   },
+  /** Per person and scale, the screens they can reorder there. */
+  screens: Map<number, Map<number, ScreenChoice>> = new Map(),
 ): string {
   const sharingSection = (u: Row) => {
     if (!sharing) return "";
@@ -430,7 +467,7 @@ export function usersPage(
         (
           u,
         ) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog aria-label="${e(t("common.close"))}">×</button><h2>${e(t("users.edit", { name: String(u.name) }))}</h2>
-      <form action="/users/${e(u.id)}" method="post" class="form-stack">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set())}<div class="dialog-actions"><button>${e(t("users.saveUser"))}</button></div></form>
+      <form action="/users/${e(u.id)}" method="post" class="form-stack">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set(), screens.get(u.id))}<div class="dialog-actions"><button>${e(t("users.saveUser"))}</button></div></form>
       <div class="dialog-actions"><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="retire"><button class="secondary">${e(t("users.retire"))}</button></form>
       <form action="/users/${e(u.id)}/delete" method="post" data-confirm="${e(t("users.confirmDelete"))}">${hidden(csrf)}<button class="danger">${e(t("users.delete"))}</button></form></div>${sharingSection(u)}</dialog>`,
       )

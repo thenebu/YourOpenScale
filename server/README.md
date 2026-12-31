@@ -73,6 +73,11 @@ gets the defaults, including standard gravity for `g`: a scale whose original se
 set its local gravity can show a slightly different weight afterwards. Other
 models send none.
 
+People can choose their screens on a WBS05 or WBS04 (`scale_users.screens`, the
+optional screen IDs in order; NULL keeps the default) and their body type
+(`users.body_type`: `standard` or `athlete`, sent in the low seven bits of `fm`).
+Without a composition screen (1, 14, 15, 16) a Body+ records weight only.
+
 Scale settings delivery is reported as saved or sent, never device-confirmed. Imported WBS06 roster-member edits can be queued; people skipped during enrollment stay on the scale. New local-only WBS06 profiles and WS-30 roster writes are not implemented. Captured screen/summary responses are currently replayed; weather is not a live forecast integration.
 
 **WBS13 / Body Smart v100** uses local users instead of the older

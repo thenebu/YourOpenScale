@@ -54,11 +54,14 @@ import {
   settingsWorkspace,
   syncPage,
 } from "./integrated_ui.ts";
+import { bodyTypeOf, isBodyType } from "./body_type.ts";
 import { scaleModel } from "./models.ts";
+import { chosenScreens, type ScreenChoice } from "./screens.ts";
 import {
   handleScaleRequest,
   zoneTriplet,
   roster,
+  screenChoices,
   screenIds,
 } from "./scale_api.ts";
 import {
@@ -916,6 +919,98 @@ async function updateMemberships(
       );
   return statements;
 }
+/** Statements storing the screen choices submitted with the user form, for
+ * the scales the person stays on. */
+async function screenChoiceUpdates(
+  db: D1Database,
+  userId: number,
+  form: FormData,
+  scales: number[],
+): Promise<D1PreparedStatement[]> {
+  const statements: D1PreparedStatement[] = [];
+  for (const scaleId of new Set(form.getAll("screens_scale").map(Number))) {
+    if (!scales.includes(scaleId)) continue;
+    const scale = await one(db, "SELECT * FROM scales WHERE id=?", scaleId);
+    const current =
+      scale && (await screenChoices({ DB: db }, scale as any)).get(userId);
+    // The form was built from a list that is gone by now.
+    if (!current) throw new Error(t("users.screensInvalid"));
+    statements.push(
+      db
+        .prepare(
+          "UPDATE scale_users SET screens=? WHERE scale_id=? AND user_id=?",
+        )
+        .bind(
+          chosenScreens(
+            current.base,
+            form.getAll(`screens_${scaleId}`).map(Number),
+            current.offer,
+          ),
+          scaleId,
+          userId,
+        ),
+    );
+  }
+  return statements;
+}
+/** People a Withings import lists as athletes, with the scales it was for. */
+async function importedAthletes(
+  db: D1Database,
+): Promise<Map<number, number[]>> {
+  const athletes = new Map<number, number[]>();
+  for (const scale of await rows(
+    db,
+    "SELECT id,model,roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
+  )) {
+    const model = scaleModel(scale.model);
+    // A scale with local users ignores a stored import.
+    if (!model?.bodyTypes || model.localRoster) continue;
+    const entries = parseJson(scale.roster_snapshot);
+    for (const entry of Array.isArray(entries) ? entries : [])
+      if (bodyTypeOf(entry?.fm) === "athlete")
+        athletes.set(Number(entry.id), [
+          ...(athletes.get(Number(entry.id)) ?? []),
+          scale.id,
+        ]);
+  }
+  return athletes;
+}
+/** People with the body type to show: their own choice, else athlete when a
+ * scale they are on imported them as one. */
+async function withBodyTypes(
+  db: D1Database,
+  users: Row[],
+  memberships: Map<number, Set<number>>,
+): Promise<Row[]> {
+  const athletes = await importedAthletes(db);
+  return users.map((user) => ({
+    ...user,
+    body_type:
+      user.body_type ??
+      (athletes.get(user.id)?.some((id) => memberships.get(user.id)?.has(id))
+        ? "athlete"
+        : "standard"),
+  }));
+}
+/** Statement storing the submitted body type. None when the form left the field
+ * out because no scale uses it, or for a standard that nothing contradicts: any
+ * other imported value then stays as it is. */
+async function bodyTypeUpdate(
+  db: D1Database,
+  userId: number,
+  form: FormData,
+): Promise<D1PreparedStatement[]> {
+  if (!form.has("body_type")) return [];
+  const type = formText(form, "body_type");
+  if (!isBodyType(type)) throw new Error(t("msg.invalidProfile"));
+  if (type === "standard" && !(await importedAthletes(db)).has(userId)) {
+    const user = await one(db, "SELECT body_type FROM users WHERE id=?", userId);
+    if (!user?.body_type) return [];
+  }
+  return [
+    db.prepare("UPDATE users SET body_type=? WHERE id=?").bind(type, userId),
+  ];
+}
 function parsedUser(form: FormData): {
   name: string;
   short: string;
@@ -955,6 +1050,7 @@ async function createUser(
   db: D1Database,
   user: ReturnType<typeof parsedUser>,
   accountId: number,
+  form?: FormData,
 ): Promise<number> {
   const highest = await one<{ id: number }>(
     db,
@@ -983,6 +1079,7 @@ async function createUser(
         now(),
         accountId,
       ),
+    ...(form ? await bodyTypeUpdate(db, id, form) : []),
     ...memberships,
     saveSetting(db, "next_local_user_id", String(id + 1)),
   ]);
@@ -2503,10 +2600,16 @@ async function handleAppInner(
       }
     }
     const importScaleId = Number(url.searchParams.get("import_scale"));
+    // Only this account's own people: others may share the scale.
+    const screens = new Map<number, Map<number, ScreenChoice>>();
+    for (const scale of await rows(db, "SELECT * FROM scales"))
+      for (const [userId, { choice }] of await screenChoices({ DB: db }, scale as any))
+        if (memberships.has(userId))
+          screens.set(userId, (screens.get(userId) ?? new Map()).set(scale.id, choice));
     return page(
       t("page.users"),
       usersPage(
-        users,
+        await withBodyTypes(db, users, memberships),
         scales,
         memberships,
         csrf,
@@ -2517,6 +2620,7 @@ async function handleAppInner(
           : undefined,
         isAdmin,
         env.oidc ? await sharingData(db, me) : undefined,
+        screens,
       ),
       "/users",
     );
@@ -3147,14 +3251,25 @@ async function browserPost(
           );
           if (available.length !== ids.length)
             throw new Error(t("msg.chooseActiveUsers"));
+          // The list is rebuilt in the submitted order; people who stay on
+          // the scale keep their screen choice.
+          const kept = new Map(
+            (
+              await rows<{ user_id: number; screens: string | null }>(
+                db,
+                "SELECT user_id,screens FROM scale_users WHERE scale_id=?",
+                id,
+              )
+            ).map((item) => [item.user_id, item.screens]),
+          );
           await db.batch([
             db.prepare("DELETE FROM scale_users WHERE scale_id=?").bind(id),
             ...ids.map((user, rank) =>
               db
                 .prepare(
-                  "INSERT INTO scale_users(scale_id,user_id,rank) VALUES(?,?,?)",
+                  "INSERT INTO scale_users(scale_id,user_id,rank,screens) VALUES(?,?,?,?)",
                 )
-                .bind(id, user, rank),
+                .bind(id, user, rank, kept.get(user) ?? null),
             ),
             db
               .prepare(
@@ -3369,7 +3484,7 @@ async function browserPost(
 
     if (path === "/users") {
       const user = parsedUser(form);
-      const id = await createUser(db, user, me.accountId);
+      const id = await createUser(db, user, me.accountId, form);
       return go("/users", t("msg.userAdded", { name: user.name, id }));
     }
     const userDelete = /^\/users\/(\d+)\/delete$/.exec(path);
@@ -3538,6 +3653,7 @@ async function browserPost(
       }
       const user = parsedUser(form);
       const memberships = await updateMemberships(db, id, user.scales);
+      const screens = await screenChoiceUpdates(db, id, form, user.scales);
       await db.batch([
         db
           .prepare(
@@ -3553,7 +3669,9 @@ async function browserPost(
             user.weight,
             id,
           ),
+        ...(await bodyTypeUpdate(db, id, form)),
         ...memberships,
+        ...screens,
       ]);
       await queueRosterEdits(db, id);
       return go(

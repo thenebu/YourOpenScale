@@ -7,18 +7,20 @@ import { bridgeHash } from "./bridge.ts";
 import { firmwareVersion } from "./firmware_observation.ts";
 import { validateStoredMetrics } from "./metrics.ts";
 import { SCALE_MODELS } from "./models.ts";
+import { isBodyType } from "./body_type.ts";
+import { screenIds } from "./screens.ts";
 type Row = Record<string, string | number | null>;
 const columns: Record<string, string[]> = {
   settings: "key value".split(" "),
   users:
-    "id name short_name height_cm age_years birth_date sex reference_weight_kg reference_weight_at active created_at".split(
+    "id name short_name height_cm age_years birth_date sex reference_weight_kg reference_weight_at active created_at body_type".split(
       " ",
     ),
   scales:
     "id label model mac secret goff dst ngoff time_zone withings_capture ble_name ble_probe_identifier ble_hardware_version ble_bootloader_version ble_firmware_version ble_rescue_version ble_wifi_ssid ble_owner_host ble_owner_transport ble_captured_at firmware_version firmware_confirmed_at firmware_source feature_mask reported_feature_mask reported_feature_at reported_mfgid debug_mask beta_ws temp_code weight_code settings_ready roster_enabled roster_last_sent_at roster_snapshot screen_response summary_response weather_response last_session_at battery_level battery_at".split(
       " ",
     ),
-  scale_users: "scale_id user_id rank".split(" "),
+  scale_users: "scale_id user_id rank screens".split(" "),
   readings:
     "id scale_id user_id attribution candidate_ids attribstatus meastime time_quality weight_value weight_unit measures_json group_json payload_hash first_received_at last_received_at attempts battery_level".split(
       " ",
@@ -131,6 +133,11 @@ function parse(raw: string): Backup {
         !("reference_weight_at" in row)
       )
         row.reference_weight_at = null;
+      // Backups from before the screen choice and the body type have neither.
+      if (section === "users" && row && typeof row === "object" && !("body_type" in row))
+        row.body_type = null;
+      if (section === "scale_users" && row && typeof row === "object" && !("screens" in row))
+        row.screens = null;
       if (section === "readings" && row && typeof row === "object" && !("battery_level" in row))
         row.battery_level = null;
       // Backups from before battery tracking: no level known yet.
@@ -205,6 +212,8 @@ function parse(raw: string): Backup {
         (section === "battery_log" && (!integer(row.level, 0, 100) || !integer(row.at, 1, now() + 300)))
       )
         throw new Error("Invalid battery level");
+      if (section === "scale_users" && row.screens !== null && screenIds(row.screens) === null)
+        throw new Error("Invalid screen selection");
       if ("id" in row && !integer(row.id, 1))
         throw new Error(`Invalid ${section} ID`);
       if (
@@ -285,7 +294,8 @@ function parse(raw: string): Backup {
       Number(r.reference_weight_kg) < 2 ||
       Number(r.reference_weight_kg) > 500 ||
       (r.reference_weight_at !== null &&
-        !integer(r.reference_weight_at, 946684800, now()))
+        !integer(r.reference_weight_at, 946684800, now())) ||
+      (r.body_type !== null && !isBodyType(r.body_type))
     )
       throw new Error("Invalid user profile");
   for (const r of b.sections.readings) {

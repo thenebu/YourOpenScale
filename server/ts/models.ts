@@ -30,6 +30,16 @@ export interface ScaleModel {
   classicGates: boolean;
   /** Build the roster from selected household users, without vendor import. */
   localRoster: boolean;
+  /** Screens people can reorder, hide and add, after the fixed weight
+   * screen; null turns the choice off. Needs a screen list that reaches the
+   * scale from the roster alone; set only for models where a changed list
+   * was confirmed on hardware. Hidden screens are offered in this order. */
+  screens: readonly number[] | null;
+  /** The scale measures body composition only when the list has a body fat,
+   * water, bone or muscle screen. The screen choice then warns about it. */
+  compositionNeedsScreen: boolean;
+  /** The scale picks its body-fat calculation from each person's body type. */
+  bodyTypes: boolean;
   /** Scale-wide setup settings (`imt`, `f`, `g`) for a scale with no
    * capture of its own; a stored capture supplies its own values.
    * Null sends none of them and leaves the scale's stored values alone. */
@@ -59,6 +69,9 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    screens: null,
+    compositionNeedsScreen: false,
+    bodyTypes: false,
     scaleSettings: null,
   },
   WBS13: {
@@ -76,6 +89,9 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    screens: null,
+    compositionNeedsScreen: false,
+    bodyTypes: false,
     scaleSettings: null,
   },
   WBS04: {
@@ -93,6 +109,12 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    // The screens the Withings app offers a Body Cardio: heart rate, pulse wave
+    // velocity, weight trend, fat, water, bone, muscle, weather, BMI, steps,
+    // vascular age.
+    screens: [3, 12, 6, 1, 14, 15, 16, 10, 2, 8, 18],
+    compositionNeedsScreen: false,
+    bodyTypes: true,
     // The firmware takes imt, f and g in its session settings, and the scale
     // gets them when it is first set up.
     scaleSettings: SETUP_DEFAULTS,
@@ -112,6 +134,12 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    // The screens confirmed on a Body+: weight trend, fat, water, bone,
+    // muscle. Weather and steps are listed for when the server sends their
+    // data; the scale skips them until then. BMI is the fixed first screen.
+    screens: [6, 1, 14, 15, 16, 10, 2, 8],
+    compositionNeedsScreen: true,
+    bodyTypes: true,
     // Confirmed on a factory-reset Body+ (upstream #82).
     scaleSettings: SETUP_DEFAULTS,
   },
@@ -130,6 +158,9 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    screens: null,
+    compositionNeedsScreen: false,
+    bodyTypes: false,
     scaleSettings: null,
   },
   WBS02: {
@@ -147,6 +178,9 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    screens: null,
+    compositionNeedsScreen: false,
+    bodyTypes: false,
     scaleSettings: null,
   },
 };
