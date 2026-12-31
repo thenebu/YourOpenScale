@@ -7,6 +7,7 @@
  * skipped when that scale is unknown or the reading already exists.
  */
 import { ownProfilesSql, type Principal } from "./access.ts";
+import { isBodyType } from "./body_type.ts";
 import { validateStoredMetrics } from "./metrics.ts";
 
 export const ACCOUNT_EXPORT_FORMAT = "YOS-account-v1";
@@ -15,7 +16,7 @@ const MAX_READINGS = 200_000;
 
 type Row = Record<string, any>;
 
-const PROFILE_FIELDS = ["name", "short_name", "height_cm", "age_years", "birth_date", "sex", "reference_weight_kg", "active", "created_at"] as const;
+const PROFILE_FIELDS = ["name", "short_name", "height_cm", "age_years", "birth_date", "sex", "reference_weight_kg", "active", "created_at", "body_type"] as const;
 const READING_FIELDS = ["attribution", "meastime", "time_quality", "weight_value", "weight_unit", "measures_json", "group_json", "payload_hash", "first_received_at", "last_received_at"] as const;
 
 export async function exportAccount(db: D1Database, principal: Principal) {
@@ -58,7 +59,9 @@ function checkProfile(p: Row): void {
     !int(p.height_cm, 80, 250) || typeof p.age_years !== "number" || p.age_years < 1 || p.age_years > 120 ||
     !(p.birth_date === null || (text(p.birth_date, 10) && /^\d{4}-\d{2}-\d{2}$/.test(p.birth_date))) ||
     ![0, 1].includes(p.sex) || typeof p.reference_weight_kg !== "number" || p.reference_weight_kg < 2 || p.reference_weight_kg > 500 ||
-    ![0, 1].includes(p.active) || !(p.goal === null || text(p.goal, 2000))
+    ![0, 1].includes(p.active) || !(p.goal === null || text(p.goal, 2000)) ||
+    // Exports from before the body type have no such field.
+    !(p.body_type === null || p.body_type === undefined || isBodyType(p.body_type))
   )
     throw new Error("Invalid profile in the export");
 }
@@ -112,6 +115,8 @@ export async function importAccount(
   for (const profile of data.profiles as Row[]) {
     const id = await createProfile(profile);
     ids.set(profile.id, id);
+    if (profile.body_type)
+      await db.prepare("UPDATE users SET body_type=? WHERE id=?").bind(profile.body_type, id).run();
     if (profile.goal !== null)
       await db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)").bind(`goal:${id}`, profile.goal).run();
   }

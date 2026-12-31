@@ -78,6 +78,44 @@ dialog h2 {
 .advanced-settings > :where(* + *) {
   margin-top: var(--space-3);
 }
+.body-type { display: grid; gap: var(--space-2); }
+.body-type .hint { margin: 0; }
+.screen-heading { font-weight: 600; font-size: var(--text-sm); }
+.screen-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.screen-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.screen-fixed label { color: var(--color-text-subtle); }
+.screen-fixed .hint { margin: 0; }
+.screen-moves { display: flex; align-items: center; }
+.screen-list li:nth-child(2) [data-move-screen="up"],
+.screen-list li:last-child [data-move-screen="down"] {
+  opacity: 0.3;
+  pointer-events: none;
+}
+.screen-more { margin-top: var(--space-3); }
+.screen-more .screen-moves { display: none; }
+.screen-drag {
+  padding: var(--space-2);
+  color: var(--color-text-subtle);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.screen-list li.screen-dragging { opacity: 0.6; border-style: dashed; }
 @media (max-width: 559px) {
   .device-grid {
     grid-template-columns: minmax(0, 1fr);
