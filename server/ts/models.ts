@@ -30,7 +30,18 @@ export interface ScaleModel {
   classicGates: boolean;
   /** Build the roster from selected household users, without vendor import. */
   localRoster: boolean;
+  /** Scale-wide setup settings (`imt`, `f`, `g`) for a scale with no
+   * capture of its own; a stored capture supplies its own values.
+   * Null sends none of them and leaves the scale's stored values alone. */
+  scaleSettings: { imt: number; f: number; g: number } | null;
 }
+
+// A scale gets imt, f and g together when it is first set up, and a factory
+// reset clears them; without them a Body+ stops measuring body composition
+// (upstream #82). Sent only to a scale with no capture of its own. g is standard gravity in
+// 1e-4 m/s². A Body+ normally has no capture, so it gets these, standard
+// gravity included.
+const SETUP_DEFAULTS = { imt: 1, f: 0, g: 98067 } as const;
 
 export const SCALE_MODELS: Record<string, ScaleModel> = {
   WBS06: {
@@ -48,6 +59,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    scaleSettings: null,
   },
   WBS13: {
     transport: "ble",
@@ -64,6 +76,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    scaleSettings: null,
   },
   WBS04: {
     transport: "ble",
@@ -80,6 +93,9 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    // The firmware takes imt, f and g in its session settings, and the scale
+    // gets them when it is first set up.
+    scaleSettings: SETUP_DEFAULTS,
   },
   WBS05: {
     transport: "ble",
@@ -96,6 +112,8 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    // Confirmed on a factory-reset Body+ (upstream #82).
+    scaleSettings: SETUP_DEFAULTS,
   },
   WBS03: {
     transport: "classic",
@@ -112,6 +130,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    scaleSettings: null,
   },
   WBS02: {
     transport: "classic",
@@ -128,6 +147,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    scaleSettings: null,
   },
 };
 

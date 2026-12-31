@@ -36,6 +36,11 @@ type ScaleRow = {
   weight_code: number;
 };
 
+type ScaleSetupSettings = { imt: number; f: number; g: number };
+// Plausible range for local gravity in 1e-4 m/s²: 9.7600 to 9.8400 m/s².
+// Standard gravity is 98067.
+const GRAVITY_RANGE = [97600, 98400] as const;
+
 const NONCE_TTL = 120;
 // browser_auth_limits also holds browser/Sync API counters with a ten-minute window.
 const AUTH_LIMIT_RETENTION = 600;
@@ -361,6 +366,55 @@ export async function roster(
   return users;
 }
 
+/** Whole number within the bounds, or null for anything else. */
+function settingInt(value: unknown, lo: number, hi: number): number | null {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= lo &&
+    value <= hi
+    ? value
+    : null;
+}
+
+/** `imt`, `f` and `g` from a stored capture. A capture without three
+ * usable values supplies none, so the scale keeps the values it stored. */
+function capturedSetupSettings(
+  document: string,
+): Partial<ScaleSetupSettings> {
+  let ind: Record<string, unknown> = {};
+  try {
+    const capture = JSON.parse(document);
+    if (
+      capture &&
+      typeof capture === "object" &&
+      capture.ind &&
+      typeof capture.ind === "object"
+    )
+      ind = capture.ind;
+  } catch {
+    // An unreadable capture sends none of the three.
+  }
+  const imt = settingInt(ind.imt, 0, 0x7fffffff);
+  const f = settingInt(ind.f, 0, 0x7fffffff);
+  const g = settingInt(ind.g, GRAVITY_RANGE[0], GRAVITY_RANGE[1]);
+  return imt === null || f === null || g === null ? {} : { imt, f, g };
+}
+
+/** Setup settings for a scale: its captured values when it has a capture,
+ * the model's defaults when it has none. */
+async function setupSettings(
+  env: ScaleEnv,
+  scale: ScaleRow,
+  defaults: ScaleSetupSettings,
+): Promise<Partial<ScaleSetupSettings>> {
+  const row = await env.DB.prepare(
+    "SELECT document FROM reviewed_captures WHERE scale_id=?",
+  )
+    .bind(scale.id)
+    .first<{ document: string }>();
+  return row ? capturedSetupSettings(row.document) : { ...defaults };
+}
+
 async function authenticationFailure(
   env: ScaleEnv,
   scale: ScaleRow | null,
@@ -522,6 +576,11 @@ async function newSession(
     return json({ status: 503, error: "scale time zone not configured" }, 503);
   }
 
+  // Read before the session is committed, so a failed read leaves the
+  // challenge unused.
+  const indSettings = model?.scaleSettings
+    ? await setupSettings(env, scale, model.scaleSettings)
+    : {};
   const token = randomHex(12);
   const timestamp = now();
   const issued = env.DB.prepare(
@@ -604,6 +663,8 @@ async function newSession(
       ws: scale.beta_ws,
       tmp: scale.temp_code,
       w: scale.weight_code,
+      // Captured setup values or the model's defaults (see models.ts).
+      ...indSettings,
     };
   if (users) body.sp = { users };
   return json({ status: 0, body });
