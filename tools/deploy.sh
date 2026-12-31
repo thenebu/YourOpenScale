@@ -68,13 +68,23 @@ wait_ready() {
   return 1
 }
 
-smoke() {
+smoke_once() {
   local want="$1" code
   curl -fsS --max-time 15 "$URL/login" | grep -q "v$want" || { echo "login page does not show v$want"; return 1; }
   for path in /offline /sw.js /manifest.webmanifest; do
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$URL$path")"
     [ "$code" = "200" ] || { echo "$path returned $code"; return 1; }
   done
+}
+
+# The reverse proxy can answer 404 for a few seconds after the container is recreated, so retry for ~30 s.
+smoke() {
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    smoke_once "$1" && return 0
+    [ "$i" -lt 10 ] && { echo "  retrying in 3 s ($i/10)"; sleep 3; }
+  done
+  return 1
 }
 
 switch_to() {
