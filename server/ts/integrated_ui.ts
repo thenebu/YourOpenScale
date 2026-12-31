@@ -23,12 +23,16 @@ function firmwareScriptStrings(): string {
   for (const key of keys) strings[key] = t(`fwjs.${key}`);
   return JSON.stringify(strings);
 }
+/** Runs the bridge from this fork's main branch, which is what gets deployed.
+ * `--refresh` keeps uv from starting an older cached copy. */
+const BRIDGE_START_COMMAND = `uvx --refresh --from "https://github.com/thenebu/YourOpenScale/archive/refs/heads/main.zip#subdirectory=bridge" yow-bridge`;
+
 export function firmwareWorkspace(csrf: string): string {
   return `<div id="firmware-workspace" data-csrf="${e(csrf)}" data-i18n="${e(firmwareScriptStrings())}" data-local-roster-models="${Object.keys(SCALE_MODELS).filter((model) => SCALE_MODELS[model].localRoster).join(",")}">${pageHeader({ title: t("fw.title"), subtitle: t("fw.subtitle"), actionsHtml: `<div id="bridge-connection" class="bridge-status is-offline"><span class="status-dot" aria-hidden="true"></span><span id="bridge-status-text" role="status">${e(t("fw.bridgeOffline"))}</span><button type="button" id="revoke-bridge" class="text-button" title="${e(t("fw.disconnectTitle"))}" hidden>${e(t("fw.disconnectBridge"))}</button></div>` })}
     <section id="bridge-offline"><h2>${e(t("fw.connectBridge"))}</h2>
       <p>${e(t("fw.connectBridgeLead"))}</p>
-      <ol><li>${e(t("fw.stepInstall"))} <code>python3.11 -m venv .venv &amp;&amp; .venv/bin/pip install ./bridge</code></li>
-      <li>${e(t("fw.stepRun", { cmd: "\u0000" })).replace("\u0000", "<code>.venv/bin/yow-bridge</code>")}</li><li>${e(t("fw.stepInvite"))}</li></ol>
+      <ol><li>${e(t("fw.stepInstall", { uv: "\u0000" })).replace("\u0000", '<a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noopener">uv</a>')}</li>
+      <li>${e(t("fw.stepRun"))}<span class="copy-command"><code id="bridge-command">${e(BRIDGE_START_COMMAND)}</code><button type="button" class="btn btn-ghost btn-icon btn-sm" data-copy-target="#bridge-command" aria-label="${e(t("fw.copyCommand"))}">${icon("copy", { size: 16 })}</button></span></li><li>${e(t("fw.stepInvite"))}</li></ol>
       <div class="action-row"><button id="new-invitation" type="button">${e(t("fw.newInvitation"))}</button><button id="copy-invitation" class="secondary" type="button" hidden>${e(t("fw.copyInvitation"))}</button></div>
       <label id="invitation-label" hidden>${e(t("fw.invitationLabel"))}<textarea id="bridge-invitation" readonly rows="3" spellcheck="false"></textarea></label>
       <p class="hint">${e(t("fw.invitationHint"))}</p></section>

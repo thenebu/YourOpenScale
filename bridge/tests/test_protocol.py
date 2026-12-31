@@ -318,6 +318,51 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(result["transferred"])
                 self.assertEqual(progress[-1], ("transfer_complete", 1200, 1200))
 
+    async def test_wbs05_classic_probe_and_ota(self):
+        for version in (1651, 100):
+            with self.subTest(version=version):
+                transport = MockTransport("WBS03")
+                transport.max_write = 516
+                transport.ota_packet_size, transport.ota_window = 512, 4
+                frame = probe("WBS05", name="Body+", boot=6, firmware=version)
+                with patch(__name__ + ".probe", return_value=frame):
+                    identity = await transport.session.probe()
+                self.assertEqual(identity["model"], "WBS05")
+                self.assertEqual(identity["transport"], "classic")
+                self.assertTrue(identity["supported"])
+                self.assertIsNone(identity["connectionWarning"])
+                self.assertEqual(transport.session.mtu, 512)
+                caps = identity["capabilities"]
+                self.assertTrue(caps["ota"])
+                self.assertEqual(caps["serverWrite"], version == 100)
+                self.assertTrue(caps["wifiWrite"])
+                self.assertTrue(caps["enrollment"])
+                self.assertEqual(
+                    [Decoder().feed(p[4:])[0].command for p in transport.sent if p != b"\x01\x00"],
+                    [0x101],
+                )
+                before = len(transport.sent)
+                image = (bytes(range(256)) * 9)[:512 * 4 + 7]
+                progress = []
+                result = await transport.session.install(image, lambda *p: progress.append(p))
+                self.assertTrue(result["transferred"])
+                packets = transport.sent[before + 1:]  # Skip framed START.
+                self.assertEqual(b"".join(p[4:] for p in packets), image)
+                self.assertTrue(all(len(p) == 516 for p in packets[:-1]))
+                self.assertEqual(progress[-1], ("transfer_complete", len(image), len(image)))
+
+    async def test_wbs05_classic_rejects_insufficient_mtu_before_erase(self):
+        transport = MockTransport("WBS03")
+        transport.max_write = 515
+        frame = probe("WBS05", name="Body+", boot=6, firmware=1651)
+        with patch(__name__ + ".probe", return_value=frame):
+            await transport.session.probe()
+        before = list(transport.sent)
+        with self.assertRaisesRegex(ProtocolError, "RFCOMM MTU"):
+            await transport.session.install(bytes(1200), lambda *p: None)
+        self.assertEqual(transport.sent, before)
+        self.assertFalse(transport.session.ota_started)
+
     async def test_wbs05_requires_matching_service_identity_and_reviewed_version(self):
         for changes in (
             {"name": "Body"}, {"boot": 4}, {"hardware": 1},
@@ -565,13 +610,36 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(ProtocolError):
                         await transport.session.read_wifi()
 
-    async def test_empty_wifi_reply_is_not_accepted_for_other_models(self):
-        for model in ("WBS06", "WBS03"):
+    async def test_wbs06_unconfigured_wifi_has_an_empty_settings_reply(self):
+        transport = MockTransport("WBS06")
+        await transport.session.probe()
+        result = await transport.session.read_wifi()
+        self.assertEqual(result["ssid"], "")
+        self.assertTrue(result["unset"])
+        self.assertTrue(result["supported"])
+
+    async def test_wbs06_malformed_wifi_reply_is_still_rejected(self):
+        transport = MockTransport("WBS06")
+        await transport.session.probe()
+        for payload in (tlv(0x104), tlv(0x105, b"\x00"), tlv(0x104, b"\x07Test AP")):
+            with self.subTest(payload=payload):
+                async def reply_wifi(packet, payload=payload):
+                    transport.reply(encode(0x104, payload))
+
+                transport.write = reply_wifi
+                with self.assertRaises(ProtocolError):
+                    await transport.session.read_wifi()
+
+    async def test_empty_wifi_reply_means_unset_for_every_model(self):
+        for model in ("WBS03", "WBS06"):
             with self.subTest(model=model):
                 transport = MockTransport(model)
                 await transport.session.probe()
-                with self.assertRaises(ProtocolError):
-                    await transport.session.read_wifi()
+                result = await transport.session.read_wifi()
+                if not result["supported"]:
+                    continue
+                self.assertEqual(result["ssid"], "")
+                self.assertTrue(result["unset"])
 
     async def test_body_smart_without_secret_is_identified_without_followup_commands(self):
         transport = MockTransport("WBS06")

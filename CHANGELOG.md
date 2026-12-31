@@ -12,6 +12,7 @@ All notable changes to YourOpenScale are documented here. The format follows
 - Trash button on every reading the signed-in account may delete (readings of its own profiles and unassigned readings it can see), on the readings page and the per-person raw readings. Profiles shared read-only show none. Deleting a person's latest weigh-in moves the scale's recognition weight to the newest remaining one.
 - Scale screens per person (Manage → Users → Edit): choose which screens a Body+ (WBS05) or Body Cardio (WBS04) shows after a weigh-in, and in which order. The Body+ only records body composition while at least one of fat, water, bone or muscle is shown; the form says so. Migration 0015 (`scale_users.screens`), in backups. Ported from upstream PRs #49 and #81.
 - Body type per person, standard or athlete, for the scale's body-fat calculation (WBS05, WBS04). Migration 0016 (`users.body_type`), in backups and account exports. Ported from upstream PR #94.
+- The Firmware Bridge page shows one `uvx` command that starts the bridge without a checkout.
 - Enlarge button on every chart (except the calendar): the chart fills the whole screen; closes with the button, Escape or the browser back button.
 
 ### Changed
@@ -25,6 +26,7 @@ All notable changes to YourOpenScale are documented here. The format follows
 - The synthetic dev server assigns its profiles to the admin account, so they are visible again.
 - A Body+ (WBS05) that was factory reset, or never set up with Withings, measures body composition again instead of weight only: every session now carries the setup settings `imt`, `f` and `g` (also for the WBS04), from the scale's stored capture or, without one, defaults with standard gravity. The weight can shift slightly once. Ported from upstream PR #85.
 - `tools/deploy.sh` retries the smoke check for about 30 seconds, so a proxy that briefly answers 404 after the restart no longer triggers a rollback.
+- Bridge: Wi-Fi setup no longer fails on a scale without stored Wi-Fi, for example a Body+ after a factory reset; a failed Bluetooth connect shows its real cause; the Body+ can be probed and updated over Bluetooth Classic; the bridge starts on Intel Macs. The update progress no longer flickers between two texts. Ported from upstream PRs #17, #34, #28, #46 and #111.
 
 ### Security
 - `ws` updated to 8.23.4 (CVE-2026-140009, memory exhaustion through ping floods).

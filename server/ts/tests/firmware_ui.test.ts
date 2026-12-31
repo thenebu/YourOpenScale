@@ -371,3 +371,10 @@ test("a rejected manual upload clears the previous flashable selection", async (
     false,
   );
 });
+
+test("the Firmware Bridge page shows one command that starts this fork's bridge", () => {
+  const workspace = firmwareWorkspace("test");
+  assert.ok(workspace.includes("YourOpenScale/archive/refs/heads/main.zip#subdirectory=bridge&quot; yow-bridge</code>"));
+  assert.match(workspace, /<a href="https:\/\/docs\.astral\.sh\/uv\/[^>]*>uv<\/a>/);
+  assert.match(workspace, /data-copy-target="#bridge-command"/);
+});

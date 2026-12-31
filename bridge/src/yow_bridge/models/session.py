@@ -170,7 +170,7 @@ class ScaleSession:
             matched = classic_model_for(boot, name)
             if matched:
                 self.model, self.spec = matched, MODELS[matched]
-            self.mtu = 512 if self.model == "WBS06" else self.spec.mtu
+            self.mtu = 512 if self.spec.classic_ota else self.spec.mtu
         s = self.spec
         supported = bool(
             s.name.search(name)
@@ -178,7 +178,7 @@ class ScaleSession:
             and (s.hardware is None or identity["hardwareVersion"] == s.hardware)
             and (not s.require_modern or modern)
             and (self.model != "WBS04" or cardio)
-            and (self.model != "WBS05" or body_plus)
+            and (self.model != "WBS05" or body_plus or (classic and s.classic_ota))
         )
         supported = supported and (self.model in ("WBS13", "WBS04", "WBS05") or not getattr(self.transport, "identity_only", False))
         # A factory-new Body Smart returned a valid identity with an empty
@@ -451,9 +451,10 @@ class ScaleSession:
         if not self.capabilities()["wifiRead"]:
             return dict(supported=False)
         reply = await self.request(0x104)
-        # WBS13 v1311 and WBS02 v1721 (also retained by their owner patches)
-        # send no payload when the stored Wi-Fi DB item is absent.
-        if self.model in ("WBS13", "WBS02") and not reply.payload:
+        # A scale with no stored Wi-Fi answers without any payload. Seen on
+        # WBS13 v1311, WBS02 v1721, WBS06 v127 (synced again once Wi-Fi was
+        # rewritten) and WBS05; the other models handle the read the same way.
+        if not reply.payload:
             return dict(ssid="", unset=True, supported=True, observedAt=timestamp())
         data = reply.value(0x104)
         if not data or len(data) < data[0] + 2:
@@ -527,8 +528,8 @@ class ScaleSession:
         if not self.capabilities()["ota"]:
             raise ProtocolError(self.connection_warning() or "Unqualified source firmware; OTA is unavailable")
         classic = self.transport_kind == "classic"
-        if self.model == "WBS06" and classic and self.transport.max_write < 512 + 4:
-            # v551 requires 512-byte payloads plus four serial framing bytes.
+        if self.spec.classic_ota and classic and self.transport.max_write < 512 + 4:
+            # Dual-mode Classic OTA requires 512-byte payloads plus four serial framing bytes.
             # Reject a known-incompatible transport before START can erase a slot.
             raise ProtocolError("Classic OTA packet exceeds the RFCOMM MTU")
         self.ota_started = True  # START may erase even if its response is lost.
